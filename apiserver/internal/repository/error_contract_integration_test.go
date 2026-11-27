@@ -49,36 +49,6 @@ func TestIntegrationReferenceAndValidationErrorContract(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM employers WHERE id = $1`, employerID)
 	})
 
-	t.Run("work segment missing employment returns ErrEmploymentNotFound", func(t *testing.T) {
-		_, err := (WorkSegmentRepository{DB: pool}).CreateSegment(ctx, api.CreateWorkSegmentRequest{
-			EmploymentID:   uuid.New(),
-			Date:           "2026-06-15",
-			TemplateID:     uuid.New(),
-			ScheduledStart: "08:00",
-			ScheduledEnd:   "17:00",
-			SegmentType:    "work",
-			SegmentStatus:  "scheduled",
-		})
-		if !errors.Is(err, api.ErrEmploymentNotFound) {
-			t.Fatalf("got %v, want api.ErrEmploymentNotFound", err)
-		}
-	})
-
-	t.Run("work segment missing shift returns ErrShiftNotFound", func(t *testing.T) {
-		_, err := (WorkSegmentRepository{DB: pool}).CreateSegment(ctx, api.CreateWorkSegmentRequest{
-			EmploymentID:   employmentID,
-			Date:           "2026-06-15",
-			TemplateID:     uuid.New(),
-			ScheduledStart: "08:00",
-			ScheduledEnd:   "17:00",
-			SegmentType:    "work",
-			SegmentStatus:  "scheduled",
-		})
-		if !errors.Is(err, api.ErrShiftNotFound) {
-			t.Fatalf("got %v, want api.ErrShiftNotFound", err)
-		}
-	})
-
 	t.Run("working pattern assign missing employment returns ErrEmploymentNotFound", func(t *testing.T) {
 		_, err := (WorkingPatternRepository{DB: pool}).AssignPattern(ctx, uuid.New(), api.AssignPatternRequest{
 			PatternID: uuid.New(),

@@ -76,6 +76,22 @@ func TestIntegrationMarkBreakWorkedPersistsAuditAndRejectsOverlap(t *testing.T) 
 	}
 }
 
+func TestIntegrationMarkBreakWorkedRejectsSupersededSegment(t *testing.T) {
+	fixture := seedBreakOverrideFixture(t)
+	pool, ctx := requireIntegrationDatabase(t)
+	if _, err := pool.Exec(ctx, `UPDATE schedule_day_revisions SET state = 'superseded' WHERE id = (SELECT schedule_revision_id FROM work_segments WHERE id = $1)`, fixture.segmentID); err != nil {
+		t.Fatalf("supersede revision: %v", err)
+	}
+	_, err := (ScheduleRepository{DB: pool}).MarkBreakWorked(ctx, fixture.actorID, fixture.employmentID, fixture.date, api.MarkBreakWorkedRequest{SegmentID: fixture.segmentID, Start: "2026-11-20T12:15:00Z", End: "2026-11-20T12:45:00Z", Reason: "Historical segment"})
+	if !errors.Is(err, api.ErrScheduleBreakOverrideInvalid) {
+		t.Fatalf("superseded segment error=%v, want invalid", err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedule_day_overrides WHERE work_segment_id = $1`, fixture.segmentID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unexpected override count=%d err=%v", count, err)
+	}
+}
+
 func TestIntegrationMarkBreakWorkedRejectsOutsideBreak(t *testing.T) {
 	fixture := seedBreakOverrideFixture(t)
 	pool, ctx := requireIntegrationDatabase(t)

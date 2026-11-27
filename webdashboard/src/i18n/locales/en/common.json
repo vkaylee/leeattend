@@ -2421,6 +2421,10 @@
     "viewMyClock": "View clock details",
     "noEmployeeRecord": "No employee record is linked for attendance",
     "clock": {
+      "load_error": "Unable to load attendance information.",
+      "schedule_load_error": "Unable to load today's schedule. Attendance is still available.",
+      "retry": "Try again",
+      "no_employment": "No active employment is available for attendance.",
       "geofence_status_label": "Attendance location status",
       "wifi_verified": "(Verified Wi-Fi)",
       "wifi_invalid": "(Off-network)",

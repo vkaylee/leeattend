@@ -17,18 +17,17 @@ describe("Shift24hTimeline Component", () => {
   it("renders the 24h timeline container with scheduled shift and break boxes", () => {
     render(
       <Shift24hTimeline
-        scheduledShift={{
-          startHour: 8.5,
-          endHour: 17.5,
-          breakStartHour: 12.0,
-          breakEndHour: 13.0,
-          label: "Ca hành chính",
-        }}
+        scheduledShifts={[
+          { startHour: 8.5, endHour: 12, label: "Ca sáng" },
+          { startHour: 13, endHour: 17.5, breakStartHour: 15, breakEndHour: 15.5, label: "Ca chiều" },
+        ]}
       />
     );
 
     expect(screen.getByTestId("shift-24h-timeline")).toBeInTheDocument();
-    expect(screen.getByTestId("scheduled-shift-box")).toBeInTheDocument();
+    expect(screen.getAllByTestId("scheduled-shift-box")).toHaveLength(2);
+    expect(screen.getByText(/Ca sáng: 08:30/)).toBeInTheDocument();
+    expect(screen.getByText(/Ca chiều: 13:00/)).toBeInTheDocument();
     expect(screen.getByTestId("break-window-box")).toBeInTheDocument();
     expect(screen.getByTestId("now-scrubber-needle")).toBeInTheDocument();
 
@@ -55,6 +54,14 @@ describe("Shift24hTimeline Component", () => {
     expect(screen.queryByTestId("scheduled-shift-box")).not.toBeInTheDocument();
     expect(screen.queryByTestId("break-window-box")).not.toBeInTheDocument();
     expect(screen.getByTestId("timeline-unscheduled-status")).toHaveTextContent("scheduleLifecycle.states.missing");
+  });
+
+  it("renders punch times in the configured timezone", () => {
+    render(<Shift24hTimeline timezone="Asia/Ho_Chi_Minh" actualPunches={[{
+      punchInTime: "2026-11-20T01:00:00Z", punchOutTime: "2026-11-20T02:00:00Z",
+    }]} />);
+    expect(screen.getByTestId("punch-in-dot-0")).toHaveTextContent("08:00");
+    expect(screen.getByTestId("punch-out-dot-0")).toHaveTextContent("09:00");
   });
 
   it("renders explicit off status without fabricating a shift window", () => {

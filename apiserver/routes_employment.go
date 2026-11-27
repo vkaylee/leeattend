@@ -29,6 +29,7 @@ func registerEmploymentRoutes(
 	registerRoute(router, "GET /api/v1/assignment-history", assignments.AssignmentHistory)
 	registerRoute(router, "GET /api/v1/assignment-rules", assignments.ListAssignmentRules)
 	registerRoute(router, "POST /api/v1/assignment-rules", assignments.CreateAssignmentRule)
+	registerRoute(router, "GET /api/v1/assignment-rules/{rule_id}/versions", assignments.ListAssignmentRuleVersions)
 	registerRoute(router, "PATCH /api/v1/assignment-rules/{rule_id}", assignments.UpdateAssignmentRule)
 	registerRoute(router, "DELETE /api/v1/assignment-rules/{rule_id}", assignments.DeleteAssignmentRule)
 	registerRoute(router, "GET /api/v1/assignments", assignments.ListAssignments)

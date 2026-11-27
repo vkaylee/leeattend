@@ -36,49 +36,6 @@ type WorkSegment struct {
 	UpdatedAt                 string          `json:"updated_at"`
 }
 
-type CreateWorkSegmentRequest struct {
-	EmploymentID              uuid.UUID        `json:"employment_id"`
-	Date                      string           `json:"date"`
-	TemplateID                uuid.UUID        `json:"template_id"`
-	IntervalID                *uuid.UUID       `json:"interval_id"`
-	SortOrder                 int              `json:"sort_order"`
-	ScheduledStart            string           `json:"scheduled_start"`
-	ScheduledEnd              string           `json:"scheduled_end"`
-	SegmentType               string           `json:"segment_type"`
-	SegmentStatus             string           `json:"segment_status"`
-	CompensationRate          *decimal.Decimal `json:"compensation_rate"`
-	GapCompensationBefore     string           `json:"gap_compensation_before"`
-	GapCompensationRateBefore decimal.Decimal  `json:"gap_compensation_rate_before"`
-	BreakConfigOverride       json.RawMessage  `json:"break_config_override"`
-	OTConfigOverride          json.RawMessage  `json:"ot_config_override"`
-	Source                    string           `json:"source"`
-	SourceDetail              json.RawMessage  `json:"source_detail"`
-	Notes                     *string          `json:"notes"`
-}
-
-type UpdateWorkSegmentRequest struct {
-	TemplateID                *uuid.UUID       `json:"template_id"`
-	IntervalID                *uuid.UUID       `json:"interval_id"`
-	SortOrder                 *int             `json:"sort_order"`
-	ScheduledStart            *string          `json:"scheduled_start"`
-	ScheduledEnd              *string          `json:"scheduled_end"`
-	SegmentType               *string          `json:"segment_type"`
-	SegmentStatus             *string          `json:"segment_status"`
-	CompensationRate          *decimal.Decimal `json:"compensation_rate"`
-	GapCompensationBefore     *string          `json:"gap_compensation_before"`
-	GapCompensationRateBefore *decimal.Decimal `json:"gap_compensation_rate_before"`
-	BreakConfigOverride       json.RawMessage  `json:"break_config_override"`
-	OTConfigOverride          json.RawMessage  `json:"ot_config_override"`
-	Source                    *string          `json:"source"`
-	SourceDetail              json.RawMessage  `json:"source_detail"`
-	Notes                     *string          `json:"notes"`
-}
-
-type BulkCreateWorkSegmentsRequest struct {
-	Segments        []CreateWorkSegmentRequest `json:"segments"`
-	ReplaceExisting bool                       `json:"replace_existing"`
-}
-
 type WorkSegmentFilter struct {
 	EmploymentIDs []uuid.UUID
 	StartDate     *string
@@ -102,10 +59,6 @@ var (
 type WorkSegmentRepository interface {
 	ListSegments(context.Context, WorkSegmentFilter, int, int) (WorkSegmentListResponse, error)
 	GetSegment(context.Context, uuid.UUID) (WorkSegment, error)
-	CreateSegment(context.Context, CreateWorkSegmentRequest) (WorkSegment, error)
-	UpdateSegment(context.Context, uuid.UUID, UpdateWorkSegmentRequest) (WorkSegment, error)
-	DeleteSegment(context.Context, uuid.UUID) error
-	BulkCreateSegments(context.Context, BulkCreateWorkSegmentsRequest) ([]WorkSegment, error)
 }
 
 type WorkSegmentHandler struct {
@@ -148,114 +101,6 @@ func (h *WorkSegmentHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apperror.WriteJSON(w, http.StatusOK, segment)
-}
-
-func (h *WorkSegmentHandler) Create(w http.ResponseWriter, r *http.Request) {
-	if !hasPermission(r, h.Authorizer, "rosters:manage") {
-		writeForbidden(w, r)
-		return
-	}
-	req, err := DecodeJSON[CreateWorkSegmentRequest](r, 1<<20)
-	if err != nil || validateCreateSegment(req) != nil {
-		apperror.WriteError(w, r, apperror.Validation(apperror.KeyValidation))
-		return
-	}
-	if req.Source == "" {
-		req.Source = "manual"
-	}
-	segment, err := h.Repository.CreateSegment(r.Context(), req)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	apperror.WriteJSON(w, http.StatusCreated, segment)
-}
-
-func (h *WorkSegmentHandler) Update(w http.ResponseWriter, r *http.Request) {
-	segmentID, segmentOK := pathUUID(r, "segment_id")
-	if !segmentOK || !hasPermission(r, h.Authorizer, "rosters:manage") {
-		writeForbidden(w, r)
-		return
-	}
-	req, err := DecodeJSON[UpdateWorkSegmentRequest](r, 1<<20)
-	if err != nil {
-		apperror.WriteError(w, r, apperror.Validation(apperror.KeyValidation))
-		return
-	}
-	segment, err := h.Repository.UpdateSegment(r.Context(), segmentID, req)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	apperror.WriteJSON(w, http.StatusOK, segment)
-}
-
-func (h *WorkSegmentHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	segmentID, segmentOK := pathUUID(r, "segment_id")
-	if !segmentOK || !hasPermission(r, h.Authorizer, "rosters:manage") {
-		writeForbidden(w, r)
-		return
-	}
-	if err := h.Repository.DeleteSegment(r.Context(), segmentID); err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *WorkSegmentHandler) BulkCreate(w http.ResponseWriter, r *http.Request) {
-	if !hasPermission(r, h.Authorizer, "rosters:manage") {
-		writeForbidden(w, r)
-		return
-	}
-	req, err := DecodeJSON[BulkCreateWorkSegmentsRequest](r, 4<<20)
-	if err != nil || len(req.Segments) > 1000 || len(req.Segments) == 0 {
-		apperror.WriteError(w, r, apperror.Validation(apperror.KeyValidation))
-		return
-	}
-	for index := range req.Segments {
-		if validateCreateSegment(req.Segments[index]) != nil {
-			apperror.WriteError(w, r, apperror.Validation(apperror.KeyValidation))
-			return
-		}
-		if req.Segments[index].Source == "" {
-			req.Segments[index].Source = "manual"
-		}
-	}
-	segments, err := h.Repository.BulkCreateSegments(r.Context(), req)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	apperror.WriteJSON(w, http.StatusCreated, segments)
-}
-
-func validateCreateSegment(req CreateWorkSegmentRequest) error {
-	if req.EmploymentID == uuid.Nil || req.TemplateID == uuid.Nil || req.Date == "" || req.ScheduledStart == "" || req.ScheduledEnd == "" {
-		return ErrWorkSegmentValidation
-	}
-	if _, err := time.Parse("2006-01-02", req.Date); err != nil {
-		return ErrWorkSegmentValidation
-	}
-	if _, err := time.Parse("15:04:05", req.ScheduledStart); err != nil {
-		return ErrWorkSegmentValidation
-	}
-	if _, err := time.Parse("15:04:05", req.ScheduledEnd); err != nil {
-		return ErrWorkSegmentValidation
-	}
-	if req.SortOrder < 0 || (req.CompensationRate != nil && req.CompensationRate.IsNegative()) || req.GapCompensationRateBefore.IsNegative() {
-		return ErrWorkSegmentValidation
-	}
-	if req.SegmentType == "" {
-		req.SegmentType = "work"
-	}
-	if req.SegmentStatus == "" {
-		req.SegmentStatus = "scheduled"
-	}
-	if req.GapCompensationBefore == "" {
-		req.GapCompensationBefore = "unpaid"
-	}
-	return nil
 }
 
 func parseSegmentPagination(r *http.Request) (int, int, error) {

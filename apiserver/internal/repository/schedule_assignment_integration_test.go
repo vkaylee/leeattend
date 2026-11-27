@@ -37,7 +37,8 @@ func TestIntegrationResolverLoadsPatternAndExplicitOffRoster(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id) VALUES (gen_random_uuid(), $1, 1, $2)`, patternID, templateID); err != nil {
 		t.Fatalf("insert pattern detail: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date) VALUES (gen_random_uuid(), $1, $2, DATE '2026-11-01', DATE '2026-11-30', DATE '2026-11-01')`, employmentID, patternID); err != nil {
+	end, anchor := "2026-11-30", "2026-11-01"
+	if _, err := insertPersonalPatternRule(ctx, pool, employmentID, patternID, anchor, &end, &anchor); err != nil {
 		t.Fatalf("assign pattern: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, date, status) VALUES (gen_random_uuid(), $1, NULL, DATE '2026-11-17', 'confirmed')`, employmentID); err != nil {
@@ -50,7 +51,7 @@ func TestIntegrationResolverLoadsPatternAndExplicitOffRoster(t *testing.T) {
 	if len(resolution.employees) != 1 || len(resolution.employees[0].days) != 2 {
 		t.Fatalf("resolved employees/days = %d/%d", len(resolution.employees), len(resolution.employees[0].days))
 	}
-	if resolution.employees[0].days[0].source != "pattern" || len(resolution.employees[0].days[0].shiftIDs) != 1 || resolution.employees[0].days[0].shiftIDs[0] == nil {
+	if resolution.employees[0].days[0].source != "assignment_rule" || len(resolution.employees[0].days[0].shiftIDs) != 1 || resolution.employees[0].days[0].shiftIDs[0] == nil {
 		t.Fatalf("Monday did not resolve pattern work: %+v", resolution.employees[0].days[0])
 	}
 	if resolution.employees[0].days[1].source != "roster" || resolution.employees[0].days[1].shiftIDs[0] != nil {

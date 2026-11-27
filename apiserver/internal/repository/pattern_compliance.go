@@ -124,6 +124,8 @@ func effectiveTemplateComplianceIntervals(shifts map[uuid.UUID]shiftTemplateInfo
 type compliancePersonEmployment struct {
 	employmentID      uuid.UUID
 	employeeID        uuid.UUID
+	employerID        uuid.UUID
+	departmentID      *uuid.UUID
 	employeeIDNumber  string
 	primaryLocationID *uuid.UUID
 	startDate         time.Time
@@ -138,7 +140,7 @@ type officialComplianceKey struct {
 
 func loadPersonEmploymentsForCompliance(ctx context.Context, db DBTX, employeeID uuid.UUID, startStr, endStr string) ([]compliancePersonEmployment, []uuid.UUID, error) {
 	empRows, err := db.Query(ctx, `
-		SELECT emp.id, emp.employee_id, COALESCE(t.employee_number, ''), emp.primary_location_id, emp.start_date, emp.end_date, COALESCE(e.tags, '{}')
+		SELECT emp.id, emp.employee_id, emp.employer_id, emp.department_id, COALESCE(t.employee_number, ''), emp.primary_location_id, emp.start_date, emp.end_date, COALESCE(e.tags, '{}')
 		FROM employment_segments emp
 		JOIN employees e ON e.id = emp.employee_id
 		JOIN employment_relationships er ON er.id = emp.relationship_id AND er.deleted_at IS NULL
@@ -158,7 +160,7 @@ func loadPersonEmploymentsForCompliance(ctx context.Context, db DBTX, employeeID
 	empIDs := make([]uuid.UUID, 0, 2)
 	for empRows.Next() {
 		var row compliancePersonEmployment
-		if err := empRows.Scan(&row.employmentID, &row.employeeID, &row.employeeIDNumber, &row.primaryLocationID, &row.startDate, &row.endDate, &row.tags); err != nil {
+		if err := empRows.Scan(&row.employmentID, &row.employeeID, &row.employerID, &row.departmentID, &row.employeeIDNumber, &row.primaryLocationID, &row.startDate, &row.endDate, &row.tags); err != nil {
 			return nil, nil, err
 		}
 		emps = append(emps, row)
@@ -228,13 +230,11 @@ func loadOfficialComplianceRosters(ctx context.Context, db DBTX, empIDs []uuid.U
 }
 
 type provisionalComplianceInputs struct {
-	contracts   map[uuid.UUID][]contractEntry
-	assignments map[uuid.UUID][]assignmentEntry
-	rosters     map[string]rosterAssignment
-	patterns    map[uuid.UUID][]patternEntry
-	rules       []assignmentRuleWithDetails
-	fixed       map[uuid.UUID][]fixedShiftEntry
-	deptHistory map[uuid.UUID][]deptHistoryEntry
+	contracts    map[uuid.UUID][]contractEntry
+	assignments  map[uuid.UUID][]assignmentEntry
+	rosters      map[string]rosterAssignment
+	unifiedRules []unifiedScheduleRule
+	deptHistory  map[uuid.UUID][]deptHistoryEntry
 }
 
 func loadProvisionalComplianceInputs(ctx context.Context, db DBTX, employeeID uuid.UUID, empIDs []uuid.UUID, startStr, endStr string) (provisionalComplianceInputs, error) {
@@ -249,13 +249,7 @@ func loadProvisionalComplianceInputs(ctx context.Context, db DBTX, employeeID uu
 	if in.rosters, err = loadShiftRosters(ctx, db, empIDs, startStr, endStr); err != nil {
 		return in, err
 	}
-	if in.patterns, err = loadPatternAssignments(ctx, db, empIDs, startStr, endStr); err != nil {
-		return in, err
-	}
-	if in.rules, err = loadAssignmentRules(ctx, db); err != nil {
-		return in, err
-	}
-	if in.fixed, err = loadFixedShifts(ctx, db, empIDs, startStr, endStr); err != nil {
+	if in.unifiedRules, err = loadUnifiedScheduleRules(ctx, db, empIDs, startStr, endStr); err != nil {
 		return in, err
 	}
 	in.deptHistory, err = loadDeptHistory(ctx, db, []uuid.UUID{employeeID})
@@ -289,14 +283,23 @@ func appendProvisionalEmploymentRosters(result []compliance.Roster, emp complian
 		if hasOfficial[officialComplianceKey{empID: emp.employmentID, date: dateStr}] {
 			continue
 		}
-		shiftIDs, _, _ := resolveEffectiveShift(
+		employerID := activeContractEmployer(inputs.contracts[emp.employmentID], current)
+		if employerID == nil && emp.employerID != uuid.Nil {
+			id := emp.employerID
+			employerID = &id
+		}
+		dayRes := resolveUnifiedScheduleDay(
 			emp.employmentID, emp.employeeID, emp.employeeIDNumber, emp.tags,
 			current, int(current.Weekday()),
 			activeAssignmentLocation(emp.primaryLocationID, inputs.assignments[emp.employmentID], current),
-			activeContractEmployer(inputs.contracts[emp.employmentID], current),
-			inputs.rosters, inputs.patterns[emp.employmentID], inputs.rules, inputs.fixed[emp.employmentID], inputs.deptHistory[emp.employeeID],
+			employerID,
+			resolveEffectiveDepartmentID(current, emp.departmentID, inputs.deptHistory[emp.employeeID]),
+			inputs.rosters, inputs.unifiedRules,
 		)
-		for _, shiftID := range shiftIDs {
+		if dayRes.outcome != "work" {
+			continue
+		}
+		for _, shiftID := range dayRes.shiftIDs {
 			if shiftID == nil {
 				continue
 			}
@@ -389,10 +392,6 @@ func patternComplianceValidator(ctx context.Context, db DBTX, employmentID uuid.
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(shiftByDay) == 0 {
-		return nil
-	}
-
 	start, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil {
 		return api.ErrPatternValidation
@@ -417,6 +416,9 @@ func patternComplianceValidator(ctx context.Context, db DBTX, employmentID uuid.
 			return api.ErrPatternValidation
 		}
 		anchor = parsedAnchor
+	}
+	if len(shiftByDay) == 0 {
+		return nil
 	}
 
 	rules, err := loadComplianceRules(ctx, db)

@@ -160,6 +160,13 @@ func TestIntegrationAdjacentNightShiftRestEffectiveVersionAndCrossEmployment(t *
 	if err != nil {
 		t.Fatalf("expected V1 (08:00-17:00) on Nov 15 to pass compliance, got %v", err)
 	}
+	var versionCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedule_assignment_rule_versions v JOIN schedule_assignment_rules r ON r.id = v.rule_id WHERE v.employment_id = $1 AND v.action_type = 'fixed_shift' AND v.action_payload->'template_ids' @> jsonb_build_array($2::text) AND v.effective_from = DATE '2026-11-15' AND v.created_by = $3 AND r.scope_tier = 'personal'`, empA, versionedTemplate.String(), actorID).Scan(&versionCount); err != nil {
+		t.Fatalf("load fixed rule: %v", err)
+	}
+	if versionCount != 1 {
+		t.Fatalf("fixed rule count=%d, want 1", versionCount)
+	}
 	// - Dec 1 uses V2 (22:00-06:00), followed by Dec 2 (05:00-13:00): hard overlap => blocked!
 	err = shiftRepo.AssignShift(ctx, actorID, api.AssignShiftRequest{
 		EmploymentID: empA, ShiftID: versionedTemplate, StartDate: "2026-12-01", EndDate: strPtr("2026-12-01"),
@@ -190,5 +197,18 @@ func TestIntegrationAdjacentNightShiftRestEffectiveVersionAndCrossEmployment(t *
 	})
 	if !errors.As(err, &compErr) || !compErr.Hard {
 		t.Fatalf("expected hard compliance overlap for rotating pattern 22-06 -> 05-13, got %v", err)
+	}
+	patternReq := api.AssignPatternRequest{PatternID: patternID, StartDate: "2026-12-07", EndDate: strPtr("2026-12-08"), AnchorDate: strPtr("2026-12-07")}
+	_, err = patternRepo.AssignPattern(ctx, empA, patternReq)
+	if !errors.As(err, &compErr) || !compErr.Hard {
+		t.Fatalf("expected transactional assignment to reject hard overlap, got %v", err)
+	}
+	_, err = patternRepo.BulkAssignPattern(ctx, api.BulkAssignPatternRequest{EmploymentIDs: []uuid.UUID{empA}, PatternID: patternID, StartDate: patternReq.StartDate, EndDate: patternReq.EndDate, AnchorDate: patternReq.AnchorDate})
+	if !errors.As(err, &compErr) || !compErr.Hard {
+		t.Fatalf("expected transactional bulk assignment to reject hard overlap, got %v", err)
+	}
+	var patternCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedule_assignment_rule_versions WHERE employment_id = $1 AND pattern_id = $2`, empA, patternID).Scan(&patternCount); err != nil || patternCount != 0 {
+		t.Fatalf("rejected pattern rule count=%d err=%v, want 0", patternCount, err)
 	}
 }

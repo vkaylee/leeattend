@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -11,10 +12,11 @@ import (
 )
 
 const (
-	ScheduleOfficeScanInterval = 15 * time.Minute
-	ScheduleOfficeLease        = 5 * time.Minute
-	ScheduleOfficeHeartbeat    = time.Minute
-	ScheduleOfficeJobType      = "ScheduleOfficeCoverageRefresh"
+	ScheduleOfficeScanInterval       = 15 * time.Minute
+	ScheduleOfficeLease              = 5 * time.Minute
+	ScheduleOfficeHeartbeat          = time.Minute
+	ScheduleOfficeWorkerHeartbeatTTL = 10 * time.Second
+	ScheduleOfficeJobType            = "ScheduleOfficeCoverageRefresh"
 )
 
 var (
@@ -34,21 +36,30 @@ type ScheduleOfficePublisher interface {
 	PublishScheduleOffice(context.Context, []byte, string) (string, error)
 }
 
+type ScheduleOfficeFencedPublisher interface {
+	PublishScheduleOfficeFenced(context.Context, []byte, string, string) (string, error)
+}
+
 type ScheduleOfficeProducer interface {
 	Scan(context.Context) (int, error)
 }
 
 type ScheduleOfficeWorker struct {
-	store             ScheduleOfficeJobStore
-	producer          ScheduleOfficeProducer
-	publisher         ScheduleOfficePublisher
-	done              chan struct{}
-	closed            chan struct{}
-	once              sync.Once
-	closeOnce         sync.Once
-	workerID          uuid.UUID
-	heartbeatWriter   WorkerHeartbeatWriter
-	heartbeatInterval time.Duration
+	store                   ScheduleOfficeJobStore
+	producer                ScheduleOfficeProducer
+	publisher               ScheduleOfficePublisher
+	done                    chan struct{}
+	closed                  chan struct{}
+	once                    sync.Once
+	closeOnce               sync.Once
+	workerID                uuid.UUID
+	heartbeatWriter         WorkerHeartbeatWriter
+	heartbeatInterval       time.Duration
+	workerHeartbeatInterval time.Duration
+	logger                  *slog.Logger
+	stateMu                 sync.Mutex
+	currentStatus           string
+	currentTaskType         *string
 }
 
 type WorkerHeartbeatWriter interface {
@@ -61,14 +72,28 @@ func NewScheduleOfficeWorker(store ScheduleOfficeJobStore, producer ScheduleOffi
 }
 
 func NewScheduleOfficeWorkerWithHeartbeat(store ScheduleOfficeJobStore, producer ScheduleOfficeProducer, publisher ScheduleOfficePublisher, heartbeatWriter WorkerHeartbeatWriter) (*ScheduleOfficeWorker, error) {
+	return NewScheduleOfficeWorkerWithLogger(store, producer, publisher, heartbeatWriter, nil)
+}
+
+func NewScheduleOfficeWorkerWithLogger(store ScheduleOfficeJobStore, producer ScheduleOfficeProducer, publisher ScheduleOfficePublisher, heartbeatWriter WorkerHeartbeatWriter, logger *slog.Logger) (*ScheduleOfficeWorker, error) {
 	if store == nil || producer == nil {
 		return nil, ErrScheduleOfficeWorkerStore
 	}
 	return &ScheduleOfficeWorker{
 		store: store, producer: producer, publisher: publisher,
 		done: make(chan struct{}), closed: make(chan struct{}),
-		workerID: uuid.New(), heartbeatWriter: heartbeatWriter, heartbeatInterval: ScheduleOfficeHeartbeat,
+		workerID: uuid.New(), heartbeatWriter: heartbeatWriter,
+		heartbeatInterval:       ScheduleOfficeHeartbeat,
+		workerHeartbeatInterval: ScheduleOfficeWorkerHeartbeatTTL,
+		logger:                  logger,
+		currentStatus:           "IDLE",
 	}, nil
+}
+
+func (w *ScheduleOfficeWorker) logWarn(msg string, args ...any) {
+	if w.logger != nil {
+		w.logger.Warn(msg, args...)
+	}
 }
 
 func (w *ScheduleOfficeWorker) Start(ctx context.Context) {
@@ -93,31 +118,71 @@ func (w *ScheduleOfficeWorker) Shutdown(ctx context.Context) error {
 
 func (w *ScheduleOfficeWorker) run(ctx context.Context) {
 	defer close(w.closed)
-	w.publishHeartbeat(ctx, "live", nil)
+	w.setStatusAndPublishHeartbeat(ctx, "IDLE", nil)
 	defer w.deleteHeartbeat(context.Background())
+
+	hbCtx, stopHB := context.WithCancel(ctx)
+	hbDone := make(chan struct{})
+	go w.runWorkerHeartbeatLoop(hbCtx, hbDone)
+	defer func() {
+		stopHB()
+		<-hbDone
+	}()
+
 	w.scanAndDrain(ctx)
 	ticker := time.NewTicker(ScheduleOfficeScanInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			w.publishHeartbeat(context.Background(), "stopped", nil)
+			w.setStatusAndPublishHeartbeat(context.Background(), "STOPPED", nil)
 			return
 		case <-w.done:
-			w.publishHeartbeat(context.Background(), "stopped", nil)
+			w.setStatusAndPublishHeartbeat(context.Background(), "STOPPED", nil)
 			return
 		case <-ticker.C:
-			w.publishHeartbeat(ctx, "live", nil)
 			w.scanAndDrain(ctx)
 		}
 	}
 }
 
+func (w *ScheduleOfficeWorker) runWorkerHeartbeatLoop(ctx context.Context, done chan<- struct{}) {
+	defer close(done)
+	if w.heartbeatWriter == nil {
+		return
+	}
+	interval := w.workerHeartbeatInterval
+	if interval <= 0 {
+		interval = ScheduleOfficeWorkerHeartbeatTTL
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.done:
+			return
+		case <-ticker.C:
+			w.stateMu.Lock()
+			status, taskType := w.currentStatus, w.currentTaskType
+			w.stateMu.Unlock()
+			w.publishHeartbeat(ctx, status, taskType)
+		}
+	}
+}
+
 func (w *ScheduleOfficeWorker) scanAndDrain(ctx context.Context) {
-	_, _ = w.producer.Scan(ctx)
+	if _, err := w.producer.Scan(ctx); err != nil {
+		w.logWarn("schedule office producer scan returned error", "worker_id", w.workerID, "error", err)
+	}
 	for {
 		id, payload, attempt, lease, found, err := w.store.ClaimScheduleOfficeJob(ctx, ScheduleOfficeLease)
-		if err != nil || !found {
+		if err != nil {
+			w.logWarn("schedule office claim job failed", "worker_id", w.workerID, "error", err)
+			return
+		}
+		if !found {
 			return
 		}
 		w.process(ctx, id, payload, attempt, lease)
@@ -125,16 +190,18 @@ func (w *ScheduleOfficeWorker) scanAndDrain(ctx context.Context) {
 }
 
 func (w *ScheduleOfficeWorker) process(ctx context.Context, id string, payload []byte, attempt int, lease string) {
-	w.publishHeartbeat(ctx, "busy", stringPtr(ScheduleOfficeJobType))
-	defer w.publishHeartbeat(ctx, "live", nil)
+	w.setStatusAndPublishHeartbeat(ctx, "PROCESSING", stringPtr(ScheduleOfficeJobType))
+	defer w.setStatusAndPublishHeartbeat(ctx, "IDLE", nil)
 	if w.publisher == nil {
-		_ = w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, ErrScheduleOfficePublisher)
+		if err := w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, ErrScheduleOfficePublisher); err != nil {
+			w.logWarn("schedule office fail job update failed", "job_id", id, "attempt", attempt, "error", err)
+		}
 		return
 	}
 	workCtx, cancel := context.WithCancel(ctx)
 	heartbeatDone := make(chan struct{})
 	leaseLost := make(chan error, 1)
-	go w.heartbeat(workCtx, id, lease, heartbeatDone, leaseLost)
+	go w.heartbeat(workCtx, cancel, id, lease, heartbeatDone, leaseLost)
 	defer func() {
 		cancel()
 		<-heartbeatDone
@@ -147,40 +214,68 @@ func (w *ScheduleOfficeWorker) process(ctx context.Context, id string, payload [
 		Mode               string `json:"mode"`
 	}
 	if err := json.Unmarshal(payload, &event); err != nil || event.ApprovalInstanceID == "" || event.EmployerID == "" || event.EmploymentID == "" || event.BusinessDate == "" || event.Mode != "office" {
-		_ = w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, ErrScheduleOfficeMalformedPayload)
+		if failErr := w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, ErrScheduleOfficeMalformedPayload); failErr != nil {
+			w.logWarn("schedule office malformed job fail update failed", "job_id", id, "attempt", attempt, "error", failErr)
+		}
 		return
 	}
-	batchID, err := w.publisher.PublishScheduleOffice(ctx, payload, id)
+	var batchID string
+	var err error
+	if fenced, ok := w.publisher.(ScheduleOfficeFencedPublisher); ok {
+		batchID, err = fenced.PublishScheduleOfficeFenced(workCtx, payload, id, lease)
+	} else {
+		batchID, err = w.publisher.PublishScheduleOffice(workCtx, payload, id)
+	}
 	if err != nil {
-		_ = w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, err)
+		w.logWarn("schedule office publish failed", "job_id", id, "attempt", attempt, "business_date", event.BusinessDate, "error", err)
+		if failErr := w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, err); failErr != nil {
+			w.logWarn("schedule office fail job update failed", "job_id", id, "attempt", attempt, "error", failErr)
+		}
 		return
 	}
 	select {
 	case leaseErr := <-leaseLost:
-		_ = w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, leaseErr)
+		w.logWarn("schedule office job lease lost during publish", "job_id", id, "attempt", attempt, "error", leaseErr)
+		if failErr := w.store.FailScheduleOfficeJob(ctx, id, lease, attempt, leaseErr); failErr != nil {
+			w.logWarn("schedule office lease-lost fail update failed", "job_id", id, "attempt", attempt, "error", failErr)
+		}
 		return
 	default:
 	}
-	_ = w.store.CompleteScheduleOfficeJob(ctx, id, lease, batchID)
+	if err := w.store.CompleteScheduleOfficeJob(ctx, id, lease, batchID); err != nil {
+		w.logWarn("schedule office complete job failed", "job_id", id, "attempt", attempt, "error", err)
+	}
 }
 
 func stringPtr(value string) *string { return &value }
+
+func (w *ScheduleOfficeWorker) setStatusAndPublishHeartbeat(ctx context.Context, status string, taskType *string) {
+	w.stateMu.Lock()
+	w.currentStatus = status
+	w.currentTaskType = taskType
+	w.stateMu.Unlock()
+	w.publishHeartbeat(ctx, status, taskType)
+}
 
 func (w *ScheduleOfficeWorker) publishHeartbeat(ctx context.Context, status string, taskType *string) {
 	if w.heartbeatWriter == nil || w.workerID == uuid.Nil {
 		return
 	}
-	_ = w.heartbeatWriter.WriteWorkerHeartbeat(ctx, w.workerID, status, taskType, time.Now().UTC())
+	if err := w.heartbeatWriter.WriteWorkerHeartbeat(ctx, w.workerID, status, taskType, time.Now().UTC()); err != nil {
+		w.logWarn("schedule office worker heartbeat write failed", "worker_id", w.workerID, "status", status, "error", err)
+	}
 }
 
 func (w *ScheduleOfficeWorker) deleteHeartbeat(ctx context.Context) {
 	if w.heartbeatWriter == nil || w.workerID == uuid.Nil {
 		return
 	}
-	_ = w.heartbeatWriter.DeleteWorkerHeartbeat(ctx, w.workerID)
+	if err := w.heartbeatWriter.DeleteWorkerHeartbeat(ctx, w.workerID); err != nil {
+		w.logWarn("schedule office worker heartbeat delete failed", "worker_id", w.workerID, "error", err)
+	}
 }
 
-func (w *ScheduleOfficeWorker) heartbeat(ctx context.Context, id, lease string, done chan<- struct{}, leaseLost chan<- error) {
+func (w *ScheduleOfficeWorker) heartbeat(ctx context.Context, cancelWork context.CancelFunc, id, lease string, done chan<- struct{}, leaseLost chan<- error) {
 	defer close(done)
 	interval := w.heartbeatInterval
 	if interval <= 0 {
@@ -194,10 +289,12 @@ func (w *ScheduleOfficeWorker) heartbeat(ctx context.Context, id, lease string, 
 			return
 		case <-ticker.C:
 			if err := w.store.HeartbeatScheduleOfficeJob(ctx, id, lease, ScheduleOfficeLease); err != nil {
+				w.logWarn("schedule office lease heartbeat failed; cancelling in-flight publish", "job_id", id, "error", err)
 				select {
 				case leaseLost <- err:
 				default:
 				}
+				cancelWork()
 				return
 			}
 		}

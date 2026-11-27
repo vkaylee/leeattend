@@ -20,6 +20,31 @@ func TestHorizonCoversTodayThroughNextCalendarMonth(t *testing.T) {
 	}
 }
 
+func TestScheduleOfficeLocalHorizonAtMonthBoundary(t *testing.T) {
+	now := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC) // Kiritimati: Feb 1 02:00; Honolulu: Jan 31 02:00.
+	start, end := horizon(now)
+	if start.Format("2006-01-02") != "2026-01-31" || end.Format("2006-01-02") != "2026-03-31" {
+		t.Fatalf("broad horizon = %s..%s, want 2026-01-31..2026-03-31", start.Format("2006-01-02"), end.Format("2006-01-02"))
+	}
+	for _, tc := range []struct {
+		date, zone string
+		want       bool
+	}{
+		{"2026-02-01", "Pacific/Kiritimati", false},
+		{"2026-02-02", "Pacific/Kiritimati", true},
+		{"2026-03-31", "Pacific/Kiritimati", true},
+		{"2026-04-01", "Pacific/Kiritimati", false},
+		{"2026-02-01", "Pacific/Honolulu", true},
+		{"2026-02-28", "Pacific/Honolulu", true},
+		{"2026-03-01", "Pacific/Honolulu", false},
+	} {
+		got, err := isWithinLocalFutureHorizon(tc.date, tc.zone, now)
+		if err != nil || got != tc.want {
+			t.Errorf("%s %s: got %v err=%v, want %v", tc.date, tc.zone, got, err, tc.want)
+		}
+	}
+}
+
 func TestUnsupportedScheduleOfficePolicySourceFailsClosed(t *testing.T) {
 	_, err := (UnsupportedScheduleOfficePolicySource{}).ApprovedEmployers(context.Background(), nil, time.Now())
 	if !errors.Is(err, ErrScheduleOfficePolicyUnavailable) {

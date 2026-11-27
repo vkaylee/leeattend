@@ -382,6 +382,35 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  "/api/v1/assignment-rules/{rule_id}/versions":
+    parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_api_v1_assignment_rules_rule_id_versions
+      tags: [runtime]
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssignmentRuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   "/api/v1/assignments":
     get:
       operationId: get_api_v1_assignments
@@ -10634,59 +10663,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
-    post:
-      operationId: post_api_v1_work_segments
-      tags: [runtime]
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JsonObject'
-        '204':
-          description: Successful response without body
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  "/api/v1/work-segments/bulk":
-    post:
-      operationId: post_api_v1_work_segments_bulk
-      tags: [runtime]
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JsonObject'
-        '204':
-          description: Successful response without body
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
   "/api/v1/work-segments/{segment_id}":
     parameters:
       - name: segment_id
@@ -10694,32 +10670,6 @@ paths:
         required: true
         schema:
           type: string
-    delete:
-      operationId: delete_api_v1_work_segments_segment_id
-      tags: [runtime]
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JsonObject'
-        '204':
-          description: Successful response without body
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
     get:
       operationId: get_api_v1_work_segments_segment_id
       tags: [runtime]
@@ -10742,32 +10692,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
-    put:
-      operationId: put_api_v1_work_segments_segment_id
-      tags: [runtime]
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JsonObject'
-        '204':
-          description: Successful response without body
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
   "/api/v1/working-conditions":
     get:
       operationId: get_api_v1_working_conditions
@@ -11428,9 +11352,11 @@ components:
     AssigneeType:
       type: string
     AssignmentHistory:
+      description: Configuration history for personal assignment rule versions and roster overrides; not official schedule revision history.
       properties:
         assignment_type:
           type: string
+          description: Personal rule actions use fixed, pattern, or explicit_off; roster overrides use roster.
         created_at:
           type: string
         date_range:
@@ -11446,10 +11372,19 @@ components:
           nullable: true
     AssignmentRule:
       properties:
+        action_type:
+          type: string
+          enum: [fixed_shift, pattern, explicit_off]
+        anchor_date:
+          type: string
+          nullable: true
         conditions:
           $ref: '#/components/schemas/AssignmentRuleConditions'
         created_at:
           type: string
+        employment_id:
+          type: string
+          nullable: true
         end_date:
           type: string
           nullable: true
@@ -11461,13 +11396,78 @@ components:
           type: string
         pattern_id:
           type: string
+          nullable: true
         priority:
           type: number
+        reason:
+          type: string
+          nullable: true
+        scope_tier:
+          type: string
+          enum: [personal, group]
+        selector_type:
+          type: string
+          enum: [employment, group_filter]
         start_date:
           type: string
           nullable: true
+        template_ids:
+          type: array
+          items:
+            type: string
         updated_at:
           type: string
+        version_id:
+          type: string
+        version_number:
+          type: number
+    AssignmentRuleVersion:
+      properties:
+        action_type:
+          type: string
+          enum: [fixed_shift, pattern, explicit_off]
+        anchor_date:
+          type: string
+          nullable: true
+        conditions:
+          $ref: '#/components/schemas/AssignmentRuleConditions'
+        created_at:
+          type: string
+        created_by:
+          type: string
+          nullable: true
+        effective_from:
+          type: string
+        effective_to:
+          type: string
+          nullable: true
+        employment_id:
+          type: string
+          nullable: true
+        id:
+          type: string
+        pattern_id:
+          type: string
+          nullable: true
+        priority:
+          type: number
+        reason:
+          type: string
+          nullable: true
+        rule_id:
+          type: string
+        selector_type:
+          type: string
+          enum: [employment, group_filter]
+        status:
+          type: string
+          enum: [active, superseded]
+        template_ids:
+          type: array
+          items:
+            type: string
+        version_number:
+          type: number
     AssignmentRuleConditions:
       properties:
         department_id:
@@ -12390,8 +12390,17 @@ components:
           type: string
     CreateAssignmentRuleRequest:
       properties:
+        action_type:
+          type: string
+          enum: [fixed_shift, pattern, explicit_off]
+        anchor_date:
+          type: string
+          nullable: true
         conditions:
           $ref: '#/components/schemas/AssignmentRuleConditions'
+        employment_id:
+          type: string
+          nullable: true
         end_date:
           type: string
           nullable: true
@@ -12399,11 +12408,22 @@ components:
           type: string
         pattern_id:
           type: string
+          nullable: true
         priority:
           type: number
+        reason:
+          type: string
+          nullable: true
+        scope_tier:
+          type: string
+          enum: [personal, group]
         start_date:
           type: string
           nullable: true
+        template_ids:
+          type: array
+          items:
+            type: string
     CreateBehalfAssignmentRequest:
       properties:
         assignee_user_id:
@@ -16849,8 +16869,36 @@ components:
       required:
         - job_id
         - task_type
+    MonitorOutboxJobType:
+      type: object
+      properties:
+        task_type: {type: string}
+        pending: {type: integer, minimum: 0}
+        processing: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        dead_letter: {type: integer, minimum: 0}
+        completed: {type: integer, minimum: 0}
+      required: [task_type, pending, processing, failed, dead_letter, completed]
+    MonitorOutboxTelemetry:
+      type: object
+      description: PostgreSQL outbox state; not evidence of sweeper health. Counts reflect current retained rows.
+      properties:
+        status: {type: string, enum: [available, unavailable]}
+        source: {type: string, enum: [postgres.outbox_jobs]}
+        error_code: {type: string, nullable: true}
+        truncated: {type: boolean, description: More than 100 job types exist.}
+        oldest_queued_job:
+          $ref: '#/components/schemas/MonitorOldestJob'
+          nullable: true
+        task_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorOutboxJobType'
+      required: [status, source, error_code, truncated, oldest_queued_job, task_types]
     MonitorOperationalSnapshot:
       properties:
+        outbox:
+          $ref: '#/components/schemas/MonitorOutboxTelemetry'
         active_workers:
           type: number
           nullable: true
@@ -16920,6 +16968,7 @@ components:
       required:
         - dependencies
         - durable_jobs
+        - outbox
         - job_type_stats
         - observed_at
         - quality
@@ -19757,8 +19806,14 @@ components:
           type: string
         end:
           type: string
+        end_utc_offset_minutes:
+          type: number
+          nullable: true
         start:
           type: string
+        start_utc_offset_minutes:
+          type: number
+          nullable: true
       required:
         - break_punch_mode
         - end
@@ -19777,6 +19832,9 @@ components:
           type: number
         end_utc_offset_minutes:
           type: number
+          nullable: true
+        shift_version_id:
+          type: string
           nullable: true
         sort_order:
           type: number
@@ -21015,8 +21073,18 @@ components:
         - count
     UpdateAssignmentRuleRequest:
       properties:
+        action_type:
+          type: string
+          enum: [fixed_shift, pattern, explicit_off]
+          nullable: true
+        anchor_date:
+          type: string
+          nullable: true
         conditions:
           $ref: '#/components/schemas/AssignmentRuleConditions'
+          nullable: true
+        employment_id:
+          type: string
           nullable: true
         end_date:
           type: string
@@ -21036,8 +21104,16 @@ components:
         priority:
           type: number
           nullable: true
+        reason:
+          type: string
+          nullable: true
         start_date:
           type: string
+          nullable: true
+        template_ids:
+          type: array
+          items:
+            type: string
           nullable: true
     UpdateChecklistItemStatusRequest:
       properties:

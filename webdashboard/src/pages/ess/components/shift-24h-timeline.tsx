@@ -23,15 +23,23 @@ interface ActualPunchSpan {
 interface Shift24hTimelineProps {
   actualPunches?: ActualPunchSpan[];
   className?: string;
-  scheduledShift?: ShiftTimeWindow | null;
+  scheduledShifts?: ShiftTimeWindow[];
   scheduleStatus?: ScheduleLifecycleCellState;
   timezone?: string;
 }
 
-function timeStrToMinutes(timeIso: string): number {
-  const d = new Date(timeIso);
-  if (isNaN(d.getTime())) return 0;
-  return d.getHours() * 60 + d.getMinutes();
+function timeStrToMinutes(timeIso: string, timezone: string): number {
+  const date = new Date(timeIso);
+  if (isNaN(date.getTime())) return 0;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: timezone,
+    }).formatToParts(date);
+    return Number(parts.find((part) => part.type === "hour")?.value ?? 0) * 60 +
+      Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  } catch {
+    return date.getUTCHours() * 60 + date.getUTCMinutes();
+  }
 }
 
 function minsToPercent(mins: number): number {
@@ -45,49 +53,22 @@ function formatMinsToTime(mins: number): string {
 }
 
 export function Shift24hTimeline({
-  scheduledShift = null,
+  scheduledShifts = [],
   scheduleStatus,
   actualPunches = [],
   className,
+  timezone = "UTC",
 }: Shift24hTimelineProps) {
   const { t } = useTranslation();
 
   // Current real-world minutes
-  const [currentMinutes, setCurrentMinutes] = useState(() => {
-    const d = new Date();
-    return d.getHours() * 60 + d.getMinutes();
-  });
+  const [now, setNow] = useState(() => new Date());
+  const currentMinutes = timeStrToMinutes(now.toISOString(), timezone);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      const d = new Date();
-      setCurrentMinutes(d.getHours() * 60 + d.getMinutes());
-    }, 30000); // Update every 30s
+    const timer = setInterval(() => { setNow(new Date()); }, 30000);
     return () => { clearInterval(timer); };
   }, []);
-
-  // Scheduled shift boundaries (only when an assigned shift exists)
-  const shiftStartMin = scheduledShift ? scheduledShift.startHour * 60 : 0;
-  const shiftEndMin = scheduledShift ? scheduledShift.endHour * 60 : 0;
-  const visualEndMin = scheduledShift
-    ? shiftEndMin > shiftStartMin
-      ? shiftEndMin
-      : 1440
-    : 0;
-  const shiftLeft = minsToPercent(shiftStartMin);
-  const shiftWidth = minsToPercent(Math.max(0, visualEndMin - shiftStartMin));
-
-  // Break window boundaries (only when explicitly defined on the shift)
-  const hasBreak = Boolean(
-    scheduledShift &&
-      scheduledShift.breakStartHour !== undefined &&
-      scheduledShift.breakEndHour !== undefined &&
-      scheduledShift.breakEndHour > scheduledShift.breakStartHour,
-  );
-  const breakStartMin = (scheduledShift?.breakStartHour ?? 0) * 60;
-  const breakEndMin = (scheduledShift?.breakEndHour ?? 0) * 60;
-  const breakLeft = minsToPercent(breakStartMin);
-  const breakWidth = minsToPercent(Math.max(0, breakEndMin - breakStartMin));
 
   const unscheduledLabel =
     scheduleStatus === "explicit_off"
@@ -113,15 +94,14 @@ export function Shift24hTimeline({
             <Clock className="h-4 w-4 text-primary-600 dark:text-primary-400" />
             {t("ess.clock.timeline_title", "Dòng thời gian ca làm việc 24h")}
           </Typography>
-          {scheduledShift ? (
-            <Typography as="p" className="text-xs text-slate-500 dark:text-slate-400" variant="body">
-              {scheduledShift.label}: {formatMinsToTime(shiftStartMin)} →{" "}
-              {formatMinsToTime(shiftEndMin)}
-              {hasBreak
-                ? ` (${t("ess.clock.break_tooltip", "Giờ nghỉ")}: ${formatMinsToTime(breakStartMin)} - ${formatMinsToTime(breakEndMin)})`
+          {scheduledShifts.length > 0 ? scheduledShifts.map((shift, index) => (
+            <Typography as="p" className="text-xs text-slate-500 dark:text-slate-400" key={index} variant="body">
+              {shift.label}: {formatMinsToTime(shift.startHour * 60)} – {formatMinsToTime(shift.endHour * 60)}
+              {shift.breakStartHour !== undefined && shift.breakEndHour !== undefined && shift.breakEndHour > shift.breakStartHour
+                ? ` (${t("ess.clock.break_tooltip", "Giờ nghỉ")}: ${formatMinsToTime(shift.breakStartHour * 60)} - ${formatMinsToTime(shift.breakEndHour * 60)})`
                 : ""}
             </Typography>
-          ) : (
+          )) : (
             <Typography as="p" className="text-xs text-slate-500 dark:text-slate-400" data-testid="timeline-unscheduled-status" variant="body">
               {unscheduledLabel}
             </Typography>
@@ -142,38 +122,39 @@ export function Shift24hTimeline({
       {/* ── 24h Visual Track Container ───────────────────────────────── */}
       <div className="pt-6 pb-4">
         <div className="relative w-full h-10 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 overflow-visible">
-          {/* 1. Scheduled Shift Box */}
-          {scheduledShift ? (
-            <div
-              className="absolute top-0 bottom-0 bg-primary-100/70 dark:bg-primary-950/50 border-x-2 border-primary-400/80 dark:border-primary-500/80 rounded-lg flex items-center justify-start pl-3 transition-all"
-              data-testid="scheduled-shift-box"
-              style={{ left: `${shiftLeft}%`, width: `${shiftWidth}%` }}
-            >
-              <span className="text-[10px] font-bold text-primary-800 dark:text-primary-300 uppercase tracking-tighter hidden md:inline">
-                {scheduledShift.label}
-              </span>
-            </div>
-          ) : null}
-
-          {/* 2. Break Window Box */}
-          {hasBreak ? (
-            <div
-              className="absolute top-1 bottom-1 bg-amber-200/60 dark:bg-amber-900/40 border border-dashed border-amber-400/80 dark:border-amber-600/80 rounded-md flex items-center justify-center"
-              data-testid="break-window-box"
-              style={{ left: `${breakLeft}%`, width: `${breakWidth}%` }}
-              title={t("ess.clock.break_tooltip", "Giờ nghỉ trưa")}
-            >
-              <span className="text-[9px] font-bold text-amber-900 dark:text-amber-300 uppercase tracking-tighter hidden sm:inline">
-                {t("ess.clock.break_tooltip")}
-              </span>
-            </div>
-          ) : null}
+          {scheduledShifts.map((shift, index) => {
+            const start = shift.startHour * 60;
+            const end = shift.endHour * 60 > start ? shift.endHour * 60 : 1440;
+            const breakStart = (shift.breakStartHour ?? 0) * 60;
+            const breakEnd = (shift.breakEndHour ?? 0) * 60;
+            return (
+              <React.Fragment key={index}>
+                <div
+                  className="absolute top-0 bottom-0 bg-primary-100/70 dark:bg-primary-950/50 border-x-2 border-primary-400/80 dark:border-primary-500/80 rounded-lg flex items-center justify-start pl-3 transition-all"
+                  data-testid="scheduled-shift-box"
+                  style={{ left: `${minsToPercent(start)}%`, width: `${minsToPercent(end - start)}%` }}
+                >
+                  <span className="text-[10px] font-bold text-primary-800 dark:text-primary-300 uppercase tracking-tighter hidden md:inline">{shift.label}</span>
+                </div>
+                {breakEnd > breakStart && (
+                  <div
+                    className="absolute top-1 bottom-1 bg-amber-200/60 dark:bg-amber-900/40 border border-dashed border-amber-400/80 dark:border-amber-600/80 rounded-md flex items-center justify-center"
+                    data-testid="break-window-box"
+                    style={{ left: `${minsToPercent(breakStart)}%`, width: `${minsToPercent(breakEnd - breakStart)}%` }}
+                    title={t("ess.clock.break_tooltip", "Giờ nghỉ trưa")}
+                  >
+                    <span className="text-[9px] font-bold text-amber-900 dark:text-amber-300 uppercase tracking-tighter hidden sm:inline">{t("ess.clock.break_tooltip")}</span>
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
 
           {/* 3. Actual Worked Spans */}
           {actualPunches.map((punch, idx) => {
-            const inMins = timeStrToMinutes(punch.punchInTime);
+            const inMins = timeStrToMinutes(punch.punchInTime, timezone);
             const rawOutMins = punch.punchOutTime
-              ? timeStrToMinutes(punch.punchOutTime)
+              ? timeStrToMinutes(punch.punchOutTime, timezone)
               : currentMinutes;
             const visualOutMins = rawOutMins < inMins ? 1440 : rawOutMins;
 

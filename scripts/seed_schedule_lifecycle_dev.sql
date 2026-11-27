@@ -4,7 +4,7 @@
 -- Target month:    2026-11 (30 days; 5 active employments = 150 employment-days)
 --
 -- Leaves EMP008 (b0000000-0000-0000-0000-000000000008) week 2026-11-23..2026-11-29
--- unpublished (with employee_shifts ready) so browser click-through executes:
+-- unpublished (with personal fixed rules ready) so browser click-through executes:
 --   1. /shifts (admin/shift_manager): Preview -> Publish EMP008 (completes 150/150)
 --   2. /shifts: Evidence -> Replan -> Confirm replan on 2026-11-25 (r1 superseded, r2 published)
 --   3. /reports (hr_manager): Close 2026-11 -> Closed (#1, 150 days, snapshot_hash)
@@ -32,6 +32,7 @@ DECLARE
     v_emp          record;
     v_day          date;
     v_rev_id       uuid;
+    v_rule_id      uuid;
     v_start_at     timestamptz;
     v_end_at       timestamptz;
     v_breaks_json  jsonb;
@@ -91,14 +92,18 @@ BEGIN
     LOOP
         IF NOT EXISTS (
             SELECT 1
-            FROM employee_shifts
-            WHERE employment_id = v_emp.id
-              AND template_id = v_template_id
-              AND start_date <= v_month_start
-              AND (end_date IS NULL OR end_date >= v_month_end)
+            FROM schedule_assignment_rule_versions v
+            JOIN schedule_assignment_rules r ON r.id = v.rule_id
+            WHERE v.employment_id = v_emp.id AND v.action_type = 'fixed_shift'
+              AND v.action_payload->'template_ids' = jsonb_build_array(v_template_id::text)
+              AND v.status = 'active' AND r.is_active AND r.archived_at IS NULL
+              AND v.effective_from <= v_month_start
+              AND (v.effective_to IS NULL OR v.effective_to >= v_month_end)
         ) THEN
-            INSERT INTO employee_shifts (id, employment_id, template_id, start_date, end_date)
-            VALUES (gen_random_uuid(), v_emp.id, v_template_id, v_month_start, v_month_end);
+            v_rule_id := gen_random_uuid();
+            INSERT INTO schedule_assignment_rules (id, name, scope_tier) VALUES (v_rule_id, 'Dev fixed shift', 'personal');
+            INSERT INTO schedule_assignment_rule_versions (rule_id, version_number, effective_from, effective_to, priority, selector_type, employment_id, action_type, action_payload, created_by)
+            VALUES (v_rule_id, 1, v_month_start, v_month_end, 20, 'employment', v_emp.id, 'fixed_shift', jsonb_build_object('template_ids', jsonb_build_array(v_template_id::text)), v_admin_id);
         END IF;
     END LOOP;
 

@@ -89,9 +89,13 @@ func (r RosterRepository) UpsertRoster(ctx context.Context, req api.CreateRoster
 		if err != nil {
 			return err
 		}
-		_, err = db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'confirmed', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at`, id, req.EmploymentID, req.ShiftID, shiftVersionID, req.Date, req.Notes, now)
+		tag, err := db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'confirmed', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at WHERE jsonb_array_length(shift_rosters.additional_shifts) = 0`, id, req.EmploymentID, req.ShiftID, shiftVersionID, req.Date, req.Notes, now)
 		if err != nil {
 			return mapRosterDBError(err)
+		}
+		// ponytail: Single-shift API cannot safely replace multi-shift rosters; remove this guard when its contract supports all shifts.
+		if tag.RowsAffected() == 0 {
+			return api.ErrRosterConflict
 		}
 		if _, scanErr := scanRoster(db.QueryRow(ctx, rosterSelect+` WHERE employment_id = $1 AND date = $2::date`, req.EmploymentID, req.Date)); scanErr != nil {
 			return scanErr
@@ -130,8 +134,12 @@ func (r RosterRepository) BulkUpsertRoster(ctx context.Context, employmentID uui
 			if err := validateRosterReferences(ctx, db, employmentID, item.ShiftID); err != nil {
 				return err
 			}
-			if _, err := db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'confirmed', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at`, uuid.New(), employmentID, item.ShiftID, shiftVersionID, item.Date, item.Notes, now); err != nil {
+			tag, err := db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'confirmed', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at WHERE jsonb_array_length(shift_rosters.additional_shifts) = 0`, uuid.New(), employmentID, item.ShiftID, shiftVersionID, item.Date, item.Notes, now)
+			if err != nil {
 				return mapRosterDBError(err)
+			}
+			if tag.RowsAffected() == 0 {
+				return api.ErrRosterConflict
 			}
 		}
 		return EnqueueRosterCacheInvalidation(ctx, db)

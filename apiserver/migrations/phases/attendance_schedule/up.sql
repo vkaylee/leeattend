@@ -12,19 +12,6 @@ SET xmloption = content;
 SET client_min_messages = warning;
 
 -- Fresh install phase: attendance_schedule
-CREATE TABLE public.working_pattern_assignment_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    pattern_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    priority integer DEFAULT 0 NOT NULL,
-    conditions jsonb NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    start_date date,
-    end_date date
-);
-
 CREATE TABLE public.attendance_adjustment_requests (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     time_entry_id uuid,
@@ -324,28 +311,6 @@ CREATE TABLE public.attendance_staging_logs_y2026m12 (
     created_at timestamp with time zone DEFAULT now() CONSTRAINT attendance_staging_logs_created_at_not_null NOT NULL
 );
 
-CREATE TABLE public.employee_shifts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    start_date date NOT NULL,
-    end_date date,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    employment_id uuid NOT NULL,
-    template_id uuid NOT NULL
-);
-
-CREATE TABLE public.employee_working_patterns (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    pattern_id uuid NOT NULL,
-    start_date date NOT NULL,
-    end_date date,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    anchor_date date,
-    employment_id uuid NOT NULL,
-    CONSTRAINT employee_working_patterns_check CHECK (((end_date IS NULL) OR (end_date >= start_date)))
-);
-
 CREATE TABLE public.external_attendance_events (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     external_event_id character varying(255) NOT NULL,
@@ -418,6 +383,7 @@ CREATE TABLE public.schedule_day_revisions (
     state character varying(24) NOT NULL,
     previous_revision_id uuid,
     publication_batch_id uuid,
+    rule_version_id uuid,
     source character varying(24) NOT NULL,
     source_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
     resolver_version character varying(32) NOT NULL,
@@ -576,7 +542,9 @@ CREATE TABLE public.shift_rosters (
     employment_id uuid NOT NULL,
     template_id uuid,
     -- NULL means legacy, ambiguous, or not-yet-materialized roster policy.
-    shift_version_id uuid
+    shift_version_id uuid,
+    additional_shifts jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT shift_rosters_additional_shifts_check CHECK (((jsonb_typeof(additional_shifts) = 'array'::text) AND ((template_id IS NOT NULL) OR (jsonb_array_length(additional_shifts) = 0))))
 );
 
 CREATE TABLE public.shift_swap_requests (
@@ -690,7 +658,16 @@ CREATE TABLE public.working_pattern_details (
     pattern_id uuid NOT NULL,
     schedule_day integer CONSTRAINT working_pattern_details_day_of_week_not_null NOT NULL,
     template_id uuid,
-    CONSTRAINT working_pattern_details_schedule_day_check CHECK ((schedule_day >= 0))
+    sort_order integer DEFAULT 0 NOT NULL,
+    day_outcome character varying(16) GENERATED ALWAYS AS (
+        CASE
+            WHEN template_id IS NULL THEN 'explicit_off'::character varying
+            ELSE 'work'::character varying
+        END
+    ) STORED NOT NULL,
+    CONSTRAINT working_pattern_details_schedule_day_check CHECK ((schedule_day >= 0)),
+    CONSTRAINT working_pattern_details_sort_order_check CHECK ((sort_order >= 0)),
+    CONSTRAINT working_pattern_details_explicit_off_sort_check CHECK (((template_id IS NOT NULL) OR (sort_order = 0)))
 );
 
 CREATE TABLE public.working_patterns (
@@ -731,9 +708,6 @@ ALTER TABLE ONLY public.attendance_staging_logs ATTACH PARTITION public.attendan
 ALTER TABLE ONLY public.attendance_staging_logs ATTACH PARTITION public.attendance_staging_logs_y2026m11 FOR VALUES FROM ('2026-11-01 07:00:00+07') TO ('2026-12-01 07:00:00+07');
 
 ALTER TABLE ONLY public.attendance_staging_logs ATTACH PARTITION public.attendance_staging_logs_y2026m12 FOR VALUES FROM ('2026-12-01 07:00:00+07') TO ('2027-01-01 07:00:00+07');
-
-ALTER TABLE ONLY public.working_pattern_assignment_rules
-    ADD CONSTRAINT working_pattern_assignment_rules_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.attendance_adjustment_requests
     ADD CONSTRAINT attendance_adjustment_requests_pkey PRIMARY KEY (id);
@@ -821,12 +795,6 @@ ALTER TABLE ONLY public.attendance_staging_logs_y2026m11
 
 ALTER TABLE ONLY public.attendance_staging_logs_y2026m12
     ADD CONSTRAINT attendance_staging_logs_y2026m12_pkey PRIMARY KEY (id, created_at);
-
-ALTER TABLE ONLY public.employee_shifts
-    ADD CONSTRAINT employee_shifts_new_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.employee_working_patterns
-    ADD CONSTRAINT employee_working_patterns_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.external_attendance_events
     ADD CONSTRAINT external_attendance_events_pkey PRIMARY KEY (id);
@@ -981,10 +949,6 @@ CREATE INDEX attendance_staging_logs_y2026m12_fingerprint_idx ON public.attendan
 
 CREATE INDEX attendance_staging_logs_y2026m12_status_idx ON public.attendance_staging_logs_y2026m12 USING btree (status);
 
-CREATE INDEX idx_working_pattern_assignment_rules_pattern_id ON public.working_pattern_assignment_rules USING btree (pattern_id);
-
-CREATE INDEX idx_working_pattern_assignment_rules_priority ON public.working_pattern_assignment_rules USING btree (priority DESC);
-
 CREATE INDEX idx_attendance_adj_time_entry_id ON public.attendance_adjustment_requests USING btree (time_entry_id);
 
 CREATE INDEX idx_attendance_adjustment_requests_employment_id ON public.attendance_adjustment_requests USING btree (employment_id);
@@ -1002,14 +966,6 @@ CREATE INDEX idx_attendance_sources_organization_enabled ON public.attendance_so
 CREATE INDEX idx_daily_summaries_organization_date ON public.attendance_daily_summaries USING btree (date);
 
 CREATE INDEX idx_daily_summaries_status ON public.attendance_daily_summaries USING btree (ot_status);
-
-CREATE INDEX idx_employee_shifts_dates ON public.employee_shifts USING btree (start_date, end_date);
-
-CREATE INDEX idx_employee_shifts_employment_id ON public.employee_shifts USING btree (employment_id);
-
-CREATE INDEX idx_employee_working_patterns_employment_date ON public.employee_working_patterns USING btree (employment_id, start_date);
-
-CREATE INDEX idx_employee_working_patterns_pattern_id ON public.employee_working_patterns USING btree (pattern_id);
 
 CREATE UNIQUE INDEX idx_errors_fingerprint ON public.attendance_log_errors USING btree (fingerprint) WHERE (fingerprint IS NOT NULL);
 
@@ -1185,12 +1141,6 @@ ALTER INDEX public.attendance_staging_logs_pkey1 ATTACH PARTITION public.attenda
 
 ALTER INDEX public.idx_staging_logs_organization_status ATTACH PARTITION public.attendance_staging_logs_y2026m12_status_idx;
 
-CREATE TRIGGER trg_guard_legacy_working_pattern_assignment_rules BEFORE INSERT OR DELETE OR UPDATE ON public.working_pattern_assignment_rules FOR EACH ROW EXECUTE FUNCTION public.guard_legacy_schedule_mutation();
-
-CREATE TRIGGER trg_roster_cache_invalidation_working_pattern_rules AFTER INSERT OR DELETE OR UPDATE ON public.working_pattern_assignment_rules FOR EACH ROW EXECUTE FUNCTION public.enqueue_roster_cache_invalidation('direct');
-
-CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.working_pattern_assignment_rules FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
-
 CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.attendance_adjustment_requests FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
 
 CREATE TRIGGER trg_attendance_closure_days_immutable BEFORE DELETE OR UPDATE ON public.attendance_closure_days FOR EACH ROW EXECUTE FUNCTION public.guard_attendance_closure_immutable();
@@ -1202,18 +1152,6 @@ CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.attendance_daily_summaries
 CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.attendance_import_jobs FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
 
 CREATE TRIGGER trg_attendance_periods_updated_at BEFORE UPDATE ON public.attendance_periods FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
-
-CREATE TRIGGER trg_guard_legacy_employee_shifts BEFORE INSERT OR DELETE OR UPDATE ON public.employee_shifts FOR EACH ROW EXECUTE FUNCTION public.guard_legacy_schedule_mutation();
-
-CREATE TRIGGER trg_roster_cache_invalidation_employee_shifts AFTER INSERT OR DELETE OR UPDATE ON public.employee_shifts FOR EACH ROW EXECUTE FUNCTION public.enqueue_roster_cache_invalidation('employment');
-
-CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.employee_shifts FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
-
-CREATE TRIGGER trg_guard_legacy_employee_working_patterns BEFORE INSERT OR DELETE OR UPDATE ON public.employee_working_patterns FOR EACH ROW EXECUTE FUNCTION public.guard_legacy_schedule_mutation();
-
-CREATE TRIGGER trg_roster_cache_invalidation_employee_working_patterns AFTER INSERT OR DELETE OR UPDATE ON public.employee_working_patterns FOR EACH ROW EXECUTE FUNCTION public.enqueue_roster_cache_invalidation('direct');
-
-CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.employee_working_patterns FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
 
 CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.holidays FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
 
@@ -1256,9 +1194,6 @@ CREATE TRIGGER trg_guard_legacy_working_patterns BEFORE INSERT OR DELETE OR UPDA
 CREATE TRIGGER trg_roster_cache_invalidation_working_patterns AFTER INSERT OR DELETE OR UPDATE ON public.working_patterns FOR EACH ROW EXECUTE FUNCTION public.enqueue_roster_cache_invalidation('direct');
 
 CREATE TRIGGER trg_updated_at BEFORE UPDATE ON public.working_patterns FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
-
-ALTER TABLE ONLY public.working_pattern_assignment_rules
-    ADD CONSTRAINT working_pattern_assignment_rules_pattern_id_fkey FOREIGN KEY (pattern_id) REFERENCES public.working_patterns(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.attendance_adjustment_requests
     ADD CONSTRAINT attendance_adjustment_requests_employment_id_fkey FOREIGN KEY (employment_id) REFERENCES public.employment_segments(id) ON DELETE RESTRICT;
@@ -1304,18 +1239,6 @@ ALTER TABLE ONLY public.attendance_periods
 
 ALTER TABLE ONLY public.departments
     ADD CONSTRAINT departments_default_working_pattern_id_fkey FOREIGN KEY (default_working_pattern_id) REFERENCES public.working_patterns(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY public.employee_shifts
-    ADD CONSTRAINT employee_shifts_new_employment_id_fkey FOREIGN KEY (employment_id) REFERENCES public.employment_segments(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.employee_shifts
-    ADD CONSTRAINT employee_shifts_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.shift_templates(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.employee_working_patterns
-    ADD CONSTRAINT employee_working_patterns_employment_id_fkey FOREIGN KEY (employment_id) REFERENCES public.employment_segments(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.employee_working_patterns
-    ADD CONSTRAINT employee_working_patterns_pattern_id_fkey FOREIGN KEY (pattern_id) REFERENCES public.working_patterns(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.holidays
     ADD CONSTRAINT holidays_leave_type_id_fkey FOREIGN KEY (leave_type_id) REFERENCES public.leave_types(id) ON DELETE SET NULL;
@@ -1444,7 +1367,6 @@ ALTER TABLE ONLY public.working_pattern_details
     ADD CONSTRAINT working_pattern_details_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.shift_templates(id) ON DELETE SET NULL;
 
 -- PostgreSQL database dump complete
-COMMENT ON COLUMN public.employee_working_patterns.anchor_date IS 'Reference start date for rotation patterns. Determines phase offset per assignment.';
 
 COMMENT ON COLUMN public.shift_audit_log.new_values IS 'Full JSON snapshot of the new version including intervals.';
 
@@ -1474,7 +1396,6 @@ COMMENT ON COLUMN public.work_segments.source IS 'roster | pattern | rule | fixe
 
 COMMENT ON COLUMN public.working_pattern_details.schedule_day IS 'For weekly patterns: day_of_week (0=Sun..6=Sat). For rotation patterns: cycle_day (0..N-1)';
 
-COMMENT ON TABLE public.employee_shifts IS 'DEPRECATED: This table has been replaced by employee_working_patterns (for pattern assignment) and work_segments (for scheduled work instances). Do not use for new features. Kept only for backward compatibility during migration period.';
 
 COMMENT ON TABLE public.shift_audit_log IS 'Append-only tamper-proof audit trail for all shift changes. Populated by application code, not triggers.';
 
@@ -1613,6 +1534,159 @@ $$;
 CREATE TRIGGER trg_attendance_punch_events_immutable
 BEFORE UPDATE OR DELETE ON public.attendance_punch_events
 FOR EACH ROW EXECUTE FUNCTION public.guard_attendance_punch_events_immutable();
+
+-- ADR-020: Unified Versioned Schedule Assignment Rules
+CREATE TABLE public.schedule_assignment_rules (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name character varying(255) NOT NULL,
+    scope_tier character varying(16) NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    archived_at timestamp with time zone,
+    CONSTRAINT schedule_assignment_rules_pkey PRIMARY KEY (id),
+    CONSTRAINT schedule_assignment_rules_scope_tier_check CHECK (((scope_tier)::text = ANY (ARRAY['personal'::text, 'group'::text]))),
+    CONSTRAINT schedule_assignment_rules_name_check CHECK ((length(btrim((name)::text)) > 0))
+);
+
+CREATE INDEX schedule_assignment_rules_tier_active_idx
+    ON public.schedule_assignment_rules USING btree (scope_tier, is_active)
+    WHERE (archived_at IS NULL);
+
+CREATE TRIGGER trg_schedule_assignment_rules_updated_at
+BEFORE UPDATE ON public.schedule_assignment_rules
+FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
+
+CREATE TABLE public.schedule_assignment_rule_versions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    rule_id uuid NOT NULL,
+    version_number integer NOT NULL,
+    effective_from date NOT NULL,
+    effective_to date,
+    priority integer DEFAULT 0 NOT NULL,
+    selector_type character varying(16) NOT NULL,
+    employment_id uuid,
+    selector_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    action_type character varying(16) NOT NULL,
+    pattern_id uuid,
+    anchor_date date,
+    action_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    created_by uuid,
+    reason text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT schedule_assignment_rule_versions_pkey PRIMARY KEY (id),
+    CONSTRAINT schedule_assignment_rule_versions_rule_version_uq UNIQUE (rule_id, version_number),
+    CONSTRAINT schedule_assignment_rule_versions_version_check CHECK ((version_number >= 1)),
+    CONSTRAINT schedule_assignment_rule_versions_dates_check CHECK (((effective_to IS NULL) OR (effective_to >= effective_from))),
+    CONSTRAINT schedule_assignment_rule_versions_selector_check CHECK ((
+        (((selector_type)::text = 'employment'::text) AND (employment_id IS NOT NULL))
+        OR (((selector_type)::text = 'group_filter'::text) AND (employment_id IS NULL))
+    )),
+    CONSTRAINT schedule_assignment_rule_versions_selector_payload_check CHECK ((jsonb_typeof(selector_payload) = 'object'::text)),
+    CONSTRAINT schedule_assignment_rule_versions_action_payload_check CHECK ((jsonb_typeof(action_payload) = 'object'::text)),
+    CONSTRAINT schedule_assignment_rule_versions_action_check CHECK ((
+        (((action_type)::text = 'fixed_shift'::text) AND (pattern_id IS NULL) AND (jsonb_typeof((action_payload -> 'template_ids'::text)) = 'array'::text) AND (jsonb_array_length((action_payload -> 'template_ids'::text)) >= 1))
+        OR (((action_type)::text = 'pattern'::text) AND (pattern_id IS NOT NULL))
+        OR (((action_type)::text = 'explicit_off'::text) AND (pattern_id IS NULL))
+    )),
+    CONSTRAINT schedule_assignment_rule_versions_status_check CHECK (((status)::text = ANY (ARRAY['active'::text, 'superseded'::text]))),
+    CONSTRAINT schedule_assignment_rule_versions_rule_fkey FOREIGN KEY (rule_id) REFERENCES public.schedule_assignment_rules(id) ON DELETE CASCADE,
+    CONSTRAINT schedule_assignment_rule_versions_employment_fkey FOREIGN KEY (employment_id) REFERENCES public.employment_segments(id) ON DELETE RESTRICT,
+    CONSTRAINT schedule_assignment_rule_versions_pattern_fkey FOREIGN KEY (pattern_id) REFERENCES public.working_patterns(id) ON DELETE RESTRICT,
+    CONSTRAINT schedule_assignment_rule_versions_creator_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL,
+    CONSTRAINT schedule_assignment_rule_versions_active_no_overlap EXCLUDE USING gist (
+        rule_id WITH =,
+        daterange(effective_from, COALESCE((effective_to + 1), 'infinity'::date), '[)'::text) WITH &&
+    ) WHERE (((status)::text = 'active'::text))
+);
+
+CREATE INDEX schedule_assignment_rule_versions_active_dates_idx
+    ON public.schedule_assignment_rule_versions USING btree (status, effective_from, effective_to);
+
+CREATE INDEX schedule_assignment_rule_versions_employment_idx
+    ON public.schedule_assignment_rule_versions USING btree (employment_id, status, effective_from)
+    WHERE (employment_id IS NOT NULL);
+
+CREATE INDEX schedule_assignment_rule_versions_pattern_idx
+    ON public.schedule_assignment_rule_versions USING btree (pattern_id)
+    WHERE (pattern_id IS NOT NULL);
+
+CREATE INDEX schedule_assignment_rule_versions_priority_idx
+    ON public.schedule_assignment_rule_versions USING btree (priority DESC, rule_id);
+
+CREATE UNIQUE INDEX working_pattern_details_pattern_day_sort_uq
+    ON public.working_pattern_details USING btree (pattern_id, schedule_day, sort_order);
+
+CREATE UNIQUE INDEX working_pattern_details_explicit_off_day_uq
+    ON public.working_pattern_details USING btree (pattern_id, schedule_day)
+    WHERE (template_id IS NULL);
+
+ALTER TABLE ONLY public.schedule_day_revisions
+    ADD CONSTRAINT schedule_day_revisions_rule_version_fkey
+    FOREIGN KEY (rule_version_id) REFERENCES public.schedule_assignment_rule_versions(id) ON DELETE RESTRICT;
+
+CREATE INDEX schedule_day_revisions_rule_version_idx
+    ON public.schedule_day_revisions USING btree (rule_version_id)
+    WHERE (rule_version_id IS NOT NULL);
+
+CREATE OR REPLACE FUNCTION public.guard_schedule_assignment_rule_version() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public'
+AS $$
+DECLARE
+    parent_tier character varying(16);
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        SELECT scope_tier INTO parent_tier
+        FROM public.schedule_assignment_rules
+        WHERE id = NEW.rule_id;
+
+        IF parent_tier IS NULL THEN
+            RAISE EXCEPTION 'schedule assignment rule not found';
+        END IF;
+        IF (parent_tier = 'personal' AND NEW.selector_type <> 'employment')
+           OR (parent_tier = 'group' AND NEW.selector_type <> 'group_filter') THEN
+            RAISE EXCEPTION 'schedule assignment rule version selector_type % does not match rule scope_tier %', NEW.selector_type, parent_tier;
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'schedule assignment rule version is immutable';
+    END IF;
+
+    IF OLD.status = 'active'
+       AND NEW.status = 'superseded'
+       AND NEW.id = OLD.id
+       AND NEW.rule_id = OLD.rule_id
+       AND NEW.version_number = OLD.version_number
+       AND NEW.effective_from = OLD.effective_from
+       AND NEW.effective_to IS NOT DISTINCT FROM OLD.effective_to
+       AND NEW.priority = OLD.priority
+       AND NEW.selector_type = OLD.selector_type
+       AND NEW.employment_id IS NOT DISTINCT FROM OLD.employment_id
+       AND NEW.selector_payload = OLD.selector_payload
+       AND NEW.action_type = OLD.action_type
+       AND NEW.pattern_id IS NOT DISTINCT FROM OLD.pattern_id
+       AND NEW.anchor_date IS NOT DISTINCT FROM OLD.anchor_date
+       AND NEW.action_payload = OLD.action_payload
+       AND NEW.created_by IS NOT DISTINCT FROM OLD.created_by
+       AND NEW.reason IS NOT DISTINCT FROM OLD.reason
+       AND NEW.created_at = OLD.created_at THEN
+        RETURN NEW;
+    END IF;
+
+    RAISE EXCEPTION 'schedule assignment rule version is immutable';
+END;
+$$;
+
+CREATE TRIGGER trg_schedule_assignment_rule_version_guard
+BEFORE INSERT OR UPDATE OR DELETE ON public.schedule_assignment_rule_versions
+FOR EACH ROW EXECUTE FUNCTION public.guard_schedule_assignment_rule_version();
+
+CREATE TRIGGER trg_roster_cache_invalidation_schedule_rule_versions
+AFTER INSERT OR UPDATE ON public.schedule_assignment_rule_versions
+FOR EACH ROW EXECUTE FUNCTION public.enqueue_roster_cache_invalidation('direct');
 
 INSERT INTO public.schema_migrations(version) VALUES ('fresh_attendance_schedule_v1');
 

@@ -179,15 +179,25 @@ func (m *mockEmployeeAssignmentRepo) DeleteEmployeeAssignment(_ context.Context,
 }
 
 type mockAssignmentRuleRepo struct {
-	rules map[uuid.UUID]AssignmentRule
+	rules    map[uuid.UUID]AssignmentRule
+	versions map[uuid.UUID][]AssignmentRuleVersion
 }
 
 func newMockAssignmentRuleRepo() *mockAssignmentRuleRepo {
-	return &mockAssignmentRuleRepo{rules: make(map[uuid.UUID]AssignmentRule)}
+	return &mockAssignmentRuleRepo{
+		rules:    make(map[uuid.UUID]AssignmentRule),
+		versions: make(map[uuid.UUID][]AssignmentRuleVersion),
+	}
 }
-func (m *mockAssignmentRuleRepo) ListAssignmentRules(context.Context) ([]AssignmentRule, error) {
+func (m *mockAssignmentRuleRepo) ListAssignmentRules(_ context.Context, filter AssignmentRuleFilter) ([]AssignmentRule, error) {
 	res := make([]AssignmentRule, 0, len(m.rules))
 	for _, rule := range m.rules {
+		if filter.ScopeTier != "" && rule.ScopeTier != filter.ScopeTier {
+			continue
+		}
+		if filter.EmploymentID != nil && (rule.EmploymentID == nil || *rule.EmploymentID != *filter.EmploymentID) {
+			continue
+		}
 		res = append(res, rule)
 	}
 	sort.Slice(res, func(i, j int) bool {
@@ -198,20 +208,64 @@ func (m *mockAssignmentRuleRepo) ListAssignmentRules(context.Context) ([]Assignm
 	})
 	return res, nil
 }
-func (m *mockAssignmentRuleRepo) CreateAssignmentRule(_ context.Context, req CreateAssignmentRuleRequest) (AssignmentRule, error) {
+func (m *mockAssignmentRuleRepo) ListAssignmentRuleVersions(_ context.Context, ruleID uuid.UUID) ([]AssignmentRuleVersion, error) {
+	v, ok := m.versions[ruleID]
+	if !ok {
+		return nil, ErrAssignmentRuleNotFound
+	}
+	return v, nil
+}
+func (m *mockAssignmentRuleRepo) CreateAssignmentRule(_ context.Context, actorID uuid.UUID, req CreateAssignmentRuleRequest) (AssignmentRule, error) {
 	id := uuid.New()
+	vid := uuid.New()
 	now := time.Now().UTC().Format(time.RFC3339)
-	rule := AssignmentRule{ID: id, PatternID: req.PatternID, Name: req.Name, Priority: req.Priority, Conditions: req.Conditions, IsActive: true, CreatedAt: now, UpdatedAt: now, StartDate: req.StartDate, EndDate: req.EndDate}
+	selectorType := "group_filter"
+	if req.ScopeTier == "personal" {
+		selectorType = "employment"
+	}
+	effFrom := "1970-01-01"
+	if req.StartDate != nil && *req.StartDate != "" {
+		effFrom = *req.StartDate
+	}
+	rule := AssignmentRule{
+		ID: id, VersionID: vid, VersionNumber: 1,
+		ScopeTier: req.ScopeTier, SelectorType: selectorType, EmploymentID: req.EmploymentID,
+		ActionType: req.ActionType, TemplateIDs: req.TemplateIDs, PatternID: req.PatternID, AnchorDate: req.AnchorDate,
+		Name: req.Name, Priority: req.Priority, Conditions: req.Conditions,
+		IsActive: true, Reason: req.Reason, CreatedAt: now, UpdatedAt: now, StartDate: &effFrom, EndDate: req.EndDate,
+	}
 	m.rules[id] = rule
+	var createdBy *uuid.UUID
+	if actorID != uuid.Nil {
+		a := actorID
+		createdBy = &a
+	}
+	m.versions[id] = []AssignmentRuleVersion{{
+		ID: vid, RuleID: id, VersionNumber: 1, EffectiveFrom: effFrom, EffectiveTo: req.EndDate,
+		Priority: req.Priority, SelectorType: selectorType, EmploymentID: req.EmploymentID, Conditions: req.Conditions,
+		ActionType: req.ActionType, TemplateIDs: req.TemplateIDs, PatternID: req.PatternID, AnchorDate: req.AnchorDate,
+		Status: "active", CreatedBy: createdBy, Reason: req.Reason, CreatedAt: now,
+	}}
 	return rule, nil
 }
-func (m *mockAssignmentRuleRepo) UpdateAssignmentRule(_ context.Context, ruleID uuid.UUID, req UpdateAssignmentRuleRequest) (AssignmentRule, error) {
+func (m *mockAssignmentRuleRepo) UpdateAssignmentRule(_ context.Context, ruleID, _ uuid.UUID, req UpdateAssignmentRuleRequest) (AssignmentRule, error) {
 	rule, ok := m.rules[ruleID]
 	if !ok {
 		return AssignmentRule{}, ErrAssignmentRuleNotFound
 	}
-	if req.PatternID != nil {
-		rule.PatternID = *req.PatternID
+	if req.PatternIDPresent {
+		if req.PatternID == nil || *req.PatternID == nil {
+			rule.PatternID = nil
+		} else {
+			id := **req.PatternID
+			rule.PatternID = &id
+		}
+	}
+	if req.ActionType != nil {
+		rule.ActionType = *req.ActionType
+	}
+	if req.TemplateIDsPresent {
+		rule.TemplateIDs = req.TemplateIDs
 	}
 	if req.Name != nil {
 		rule.Name = *req.Name
@@ -239,6 +293,8 @@ func (m *mockAssignmentRuleRepo) UpdateAssignmentRule(_ context.Context, ruleID 
 			rule.EndDate = *req.EndDate
 		}
 	}
+	rule.VersionNumber++
+	rule.VersionID = uuid.New()
 	rule.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	m.rules[ruleID] = rule
 	return rule, nil
@@ -459,6 +515,61 @@ func TestAssignmentRules_PermissionsOrderingCRUD(t *testing.T) {
 	handler.DeleteAssignmentRule(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("expected 204 for delete rule, got %d", rec.Code)
+	}
+}
+
+func TestAssignmentRules_UnifiedTiersActionsAndVersions(t *testing.T) {
+	empID, tplA, tplB := uuid.New(), uuid.New(), uuid.New()
+	ruleRepo := newMockAssignmentRuleRepo()
+	handler := AssignmentHandler{Rules: ruleRepo, Authorizer: assignmentSliceAuthorizer{isMember: true, permissions: map[string]bool{"assignment_rules:manage": true}}}
+
+	// Personal multi-shift fixed_shift rule succeeds.
+	body := fmt.Sprintf(`{"name":"Personal Multi Shift","scope_tier":"personal","employment_id":"%s","action_type":"fixed_shift","template_ids":["%s","%s"],"priority":20,"start_date":"2026-01-01"}`, empID, tplA, tplB)
+	rec := httptest.NewRecorder()
+	req := makeAssignmentRequest(http.MethodPost, "/api/v1/assignment-rules", body)
+	handler.CreateAssignmentRule(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for personal fixed_shift rule, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var created AssignmentRule
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.ScopeTier != "personal" || created.ActionType != "fixed_shift" || len(created.TemplateIDs) != 2 || created.VersionNumber != 1 {
+		t.Fatalf("unexpected personal rule: %+v err=%v", created, err)
+	}
+
+	// Group explicit_off rule succeeds.
+	offBody := `{"name":"Holiday Off","scope_tier":"group","action_type":"explicit_off","priority":10,"conditions":{"tags":["office"]},"start_date":"2026-01-01","end_date":"2026-01-02"}`
+	rec = httptest.NewRecorder()
+	req = makeAssignmentRequest(http.MethodPost, "/api/v1/assignment-rules", offBody)
+	handler.CreateAssignmentRule(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for group explicit_off rule, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid tier/selector mismatch (personal without employment_id) fails with 400.
+	rec = httptest.NewRecorder()
+	req = makeAssignmentRequest(http.MethodPost, "/api/v1/assignment-rules", `{"name":"Bad","scope_tier":"personal","action_type":"explicit_off"}`)
+	handler.CreateAssignmentRule(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for personal rule without employment_id, got %d", rec.Code)
+	}
+
+	// List filtered by scope_tier=personal returns only personal rule.
+	rec = httptest.NewRecorder()
+	req = makeAssignmentRequest(http.MethodGet, "/api/v1/assignment-rules?scope_tier=personal", "")
+	handler.ListAssignmentRules(rec, req)
+	var filtered []AssignmentRule
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &filtered) != nil || len(filtered) != 1 || filtered[0].ID != created.ID {
+		t.Fatalf("expected 1 filtered personal rule, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// List versions returns v1.
+	rec = httptest.NewRecorder()
+	req = makeAssignmentRequest(http.MethodGet, "/api/v1/assignment-rules/"+created.ID.String()+"/versions", "")
+	req.SetPathValue("rule_id", created.ID.String())
+	handler.ListAssignmentRuleVersions(rec, req)
+	var versions []AssignmentRuleVersion
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &versions) != nil || len(versions) != 1 || versions[0].VersionNumber != 1 {
+		t.Fatalf("expected 1 version, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

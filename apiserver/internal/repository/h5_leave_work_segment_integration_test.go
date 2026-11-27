@@ -7,10 +7,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
-	"github.com/vkaylee/leeattend/apiserver/internal/api"
 )
 
-func TestIntegrationZeroCompensationAndPartialLeave(t *testing.T) {
+func TestIntegrationPartialLeaveOfficialSchedule(t *testing.T) {
 	pool, ctx := requireIntegrationDatabase(t)
 
 	employerID := uuid.New()
@@ -35,41 +34,6 @@ func TestIntegrationZeroCompensationAndPartialLeave(t *testing.T) {
 	mustExec(`INSERT INTO shift_templates (id, name) VALUES ($1, 'h5-shift')`, templateID)
 	mustExec(`INSERT INTO shift_versions (id, template_id, version_number, name, effective_from, change_type, created_by) VALUES ($1, $2, 1, 'h5-v1', DATE '2026-01-01', 'create', $3)`, versionID, templateID, actorID)
 	mustExec(`INSERT INTO leave_types (id, code, name, is_paid, policy_config) VALUES ($1, $2, 'H5 Annual Leave', true, '{}'::jsonb)`, leaveTypeID, "H5_"+leaveTypeID.String()[:6])
-
-	// Part A: WorkSegment explicit 0 compensation_rate vs omitted default (1).
-	segRepo := WorkSegmentRepository{DB: pool}
-	zero := decimal.Zero
-	zeroSeg, err := segRepo.CreateSegment(ctx, api.CreateWorkSegmentRequest{
-		EmploymentID:     employmentID,
-		Date:             "2026-11-18",
-		TemplateID:       templateID,
-		SortOrder:        0,
-		ScheduledStart:   "08:00:00",
-		ScheduledEnd:     "12:00:00",
-		SegmentType:      "on_call",
-		CompensationRate: &zero,
-	})
-	if err != nil {
-		t.Fatalf("create explicit zero compensation segment: %v", err)
-	}
-	if !zeroSeg.CompensationRate.Equal(decimal.Zero) {
-		t.Fatalf("explicit zero segment compensation_rate = %s, want 0", zeroSeg.CompensationRate.String())
-	}
-
-	defaultSeg, err := segRepo.CreateSegment(ctx, api.CreateWorkSegmentRequest{
-		EmploymentID:   employmentID,
-		Date:           "2026-11-19",
-		TemplateID:     templateID,
-		SortOrder:      0,
-		ScheduledStart: "08:00:00",
-		ScheduledEnd:   "17:00:00",
-	})
-	if err != nil {
-		t.Fatalf("create omitted compensation segment: %v", err)
-	}
-	if !defaultSeg.CompensationRate.Equal(decimal.NewFromInt(1)) {
-		t.Fatalf("omitted compensation_rate = %s, want 1", defaultSeg.CompensationRate.String())
-	}
 
 	// Part B: Official schedule revisions + holidays + leave intersection.
 	mustExec(`INSERT INTO schedule_publication_batches (id, idempotency_key, request_hash, mode, status, requested_by, operation, response_snapshot, reason, timezone, range_start, range_end) VALUES ($1, $2, repeat('a', 64), 'rotating', 'published', $3, 'publish', '{}'::jsonb, 'h5 schedule', 'UTC', DATE '2026-11-22', DATE '2026-11-27')`, batchID, batchID.String(), actorID)

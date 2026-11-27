@@ -609,6 +609,7 @@
       "bulk_update_error": "Bulk update error",
       "bulk_update_success": "Bulk roster updated.",
       "copy_error": "Copy error",
+      "copy_multi_shift_unsupported": "Cannot copy a roster with multiple shifts in one day. No schedules were changed.",
       "create_shift_error": "Create shift error",
       "create_shift_success": "Shift type \"{{name}}\" initialized.",
       "no_previous_data": "No previous week data found.",

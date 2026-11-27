@@ -376,11 +376,28 @@ func TestDeletePatternWritesEvidenceOnBlock(t *testing.T) {
 	}
 }
 
-func TestDeleteAssignmentRuleWritesEvidenceOnBlock(t *testing.T) {
-	db, writes := newEvidenceTrackingDB(nil)
-	err := (AssignmentRuleRepository{DB: db}).DeleteAssignmentRule(context.Background(), uuid.New())
-	if !errors.Is(err, ErrLifecycleMutationBlocked) || *writes != 1 || !db.committed {
-		t.Fatalf("DeleteAssignmentRule err=%v writes=%d committed=%v", err, *writes, db.committed)
+func TestDeleteAssignmentRuleArchivesWithoutGlobalLifecycleBlock(t *testing.T) {
+	ruleID := uuid.New()
+	archived := false
+	superseded := false
+	db := &fakeTx{fakeDBTX: fakeDBTX{
+		execFn: func(_ context.Context, query string, _ ...any) (pgconn.CommandTag, error) {
+			if strings.Contains(query, "UPDATE schedule_assignment_rules SET is_active = FALSE, archived_at = NOW()") {
+				archived = true
+				return pgconn.NewCommandTag("UPDATE 1"), nil
+			}
+			if strings.Contains(query, "UPDATE schedule_assignment_rule_versions SET status = 'superseded'") {
+				superseded = true
+				return pgconn.NewCommandTag("UPDATE 1"), nil
+			}
+			return pgconn.NewCommandTag("UPDATE 0"), nil
+		},
+	}}
+	if err := (AssignmentRuleRepository{DB: db}).DeleteAssignmentRule(context.Background(), ruleID); err != nil {
+		t.Fatalf("DeleteAssignmentRule err=%v, want nil", err)
+	}
+	if !archived || !superseded || !db.committed {
+		t.Fatalf("expected archived=%v superseded=%v committed=%v", archived, superseded, db.committed)
 	}
 }
 
@@ -460,20 +477,37 @@ func holidayLeaveGuardRowFn(employmentID uuid.UUID, leaveTypeID *uuid.UUID) func
 	}
 }
 
-func runLegacyApproveSwapGuard(schemaComplete bool) (bool, bool, int, error) {
+func TestApproveSwapRejectsUnpinnedLegacySwapWithoutRosterWrite(t *testing.T) {
 	requesterID, targetID := uuid.New(), uuid.New()
 	reqEmpID, tgtEmpID := uuid.New(), uuid.New()
-	evidenceWrites, txCount, empLookup := 0, 0, 0
-	mainCommitted, evidenceCommitted := false, false
+	empLookup, rosterWrites := 0, 0
+	mainCommitted := false
 	pool := fakePoolBeginner{beginFn: func(context.Context) (pgx.Tx, error) {
-		txCount++
-		if txCount > 1 {
-			return newEvidenceTx(&evidenceWrites, &evidenceCommitted), nil
-		}
 		return &trackingFakeTx{
 			fakeDBTX: fakeDBTX{
-				queryRowFn: legacySwapGuardRowFn(requesterID, targetID, reqEmpID, tgtEmpID, &empLookup, schemaComplete),
-				execFn: func(_ context.Context, _ string, _ ...any) (pgconn.CommandTag, error) {
+				queryRowFn: func(_ context.Context, query string, _ ...any) pgx.Row {
+					return fakeRow{scanFn: func(dest ...any) error {
+						switch {
+						case strings.Contains(query, "FROM shift_swap_requests"):
+							*(dest[0].(*string)) = string(api.ShiftSwapPendingAdmin)
+							*(dest[1].(*uuid.UUID)) = requesterID
+							*(dest[2].(*uuid.UUID)) = targetID
+							*(dest[3].(*string)) = "2026-11-15"
+						case strings.Contains(query, "FROM employment_segments"):
+							empLookup++
+							if empLookup == 1 {
+								*(dest[0].(*uuid.UUID)) = reqEmpID
+							} else {
+								*(dest[0].(*uuid.UUID)) = tgtEmpID
+							}
+						}
+						return nil
+					}}
+				},
+				execFn: func(_ context.Context, query string, _ ...any) (pgconn.CommandTag, error) {
+					if strings.Contains(query, "shift_rosters") {
+						rosterWrites++
+					}
 					return pgconn.NewCommandTag("UPDATE 1"), nil
 				},
 			},
@@ -481,46 +515,8 @@ func runLegacyApproveSwapGuard(schemaComplete bool) (bool, bool, int, error) {
 		}, nil
 	}}
 	err := (ShiftSwapRepository{DB: &pool}).ApproveSwap(context.Background(), uuid.New(), uuid.New(), api.ShiftSwapApproved)
-	return mainCommitted, evidenceCommitted, evidenceWrites, err
-}
-
-func legacySwapGuardRowFn(requesterID, targetID, reqEmpID, tgtEmpID uuid.UUID, empLookup *int, schemaComplete bool) func(context.Context, string, ...any) pgx.Row {
-	return func(_ context.Context, query string, _ ...any) pgx.Row {
-		return fakeRow{scanFn: func(dest ...any) error {
-			switch {
-			case strings.Contains(query, "FROM shift_swap_requests"):
-				*(dest[0].(*string)) = string(api.ShiftSwapPendingAdmin)
-				*(dest[1].(*uuid.UUID)) = requesterID
-				*(dest[2].(*uuid.UUID)) = targetID
-				*(dest[3].(*string)) = "2026-11-15"
-			case strings.Contains(query, "FROM employment_segments"):
-				*empLookup++
-				if *empLookup == 1 {
-					*(dest[0].(*uuid.UUID)) = reqEmpID
-				} else {
-					*(dest[0].(*uuid.UUID)) = tgtEmpID
-				}
-			case strings.Contains(query, "information_schema.tables"):
-				*(dest[0].(*bool)) = true
-				*(dest[1].(*bool)) = schemaComplete
-				*(dest[2].(*bool)) = schemaComplete
-				*(dest[3].(*bool)) = schemaComplete
-			default:
-				*(dest[0].(*bool)) = true
-			}
-			return nil
-		}}
-	}
-}
-
-func TestApproveSwapLegacyLifecycleGuardAndEvidence(t *testing.T) {
-	mainCommitted, evidenceCommitted, writes, err := runLegacyApproveSwapGuard(true)
-	if !errors.Is(err, ErrLifecycleMutationBlocked) || mainCommitted || !evidenceCommitted || writes != 1 {
-		t.Fatalf("blocked swap err=%v main=%v evidence=%v writes=%d", err, mainCommitted, evidenceCommitted, writes)
-	}
-	mainCommitted, evidenceCommitted, writes, err = runLegacyApproveSwapGuard(false)
-	if !errors.Is(err, ErrLifecycleSchemaUnavailable) || mainCommitted || evidenceCommitted || writes != 0 {
-		t.Fatalf("schema unavailable swap err=%v main=%v evidence=%v writes=%d", err, mainCommitted, evidenceCommitted, writes)
+	if !errors.Is(err, api.ErrShiftSwapConflict) || mainCommitted || rosterWrites != 0 {
+		t.Fatalf("unpinned swap err=%v committed=%v rosterWrites=%d, want ErrShiftSwapConflict/false/0", err, mainCommitted, rosterWrites)
 	}
 }
 

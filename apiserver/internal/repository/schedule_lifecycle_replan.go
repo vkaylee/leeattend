@@ -185,6 +185,7 @@ type normalizedInterval struct {
 	StartAt               time.Time        `json:"start_at"`
 	EndAt                 time.Time        `json:"end_at"`
 	ShiftVersionID        uuid.UUID        `json:"shift_version_id"`
+	ShiftGroupKey         string           `json:"shift_group_key,omitempty"`
 	Breaks                []map[string]any `json:"breaks"`
 	BreakPunchMode        string           `json:"break_punch_mode"`
 }
@@ -203,30 +204,42 @@ func appendUniqueInstant(candidates []time.Time, instant time.Time) []time.Time 
 	return append(candidates, instant)
 }
 
-func localDateTime(date time.Time, clock time.Time, explicitOffset *int) (time.Time, error) {
+func localTimeCandidates(date time.Time, clock time.Time, explicitOffset *int) ([]time.Time, error) {
 	loc := date.Location()
 	candidates := make([]time.Time, 0, 2)
 	for offset := -14 * 60; offset <= 14*60; offset += 15 {
 		instant := time.Date(date.Year(), date.Month(), date.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, time.FixedZone("candidate", offset*60))
 		if matchesWallClock(instant.In(loc), date, clock) {
-			candidates = appendUniqueInstant(candidates, instant)
+			candidates = appendUniqueInstant(candidates, instant.In(loc))
 		}
 	}
 	if len(candidates) == 0 {
-		return time.Time{}, errors.New("schedule local time does not exist in timezone")
+		return nil, errors.New("schedule local time does not exist in timezone")
 	}
 	if explicitOffset != nil {
+		filtered := make([]time.Time, 0, 1)
 		for _, candidate := range candidates {
 			if _, offset := candidate.In(loc).Zone(); offset == *explicitOffset*60 {
-				return candidate.In(loc), nil
+				filtered = append(filtered, candidate.In(loc))
 			}
 		}
-		return time.Time{}, errors.New("schedule UTC offset does not disambiguate local time")
+		if len(filtered) == 0 {
+			return nil, errors.New("schedule UTC offset does not disambiguate local time")
+		}
+		return filtered, nil
+	}
+	return candidates, nil
+}
+
+func localDateTime(date time.Time, clock time.Time, explicitOffset *int) (time.Time, error) {
+	candidates, err := localTimeCandidates(date, clock, explicitOffset)
+	if err != nil {
+		return time.Time{}, err
 	}
 	if len(candidates) > 1 {
 		return time.Time{}, errors.New("schedule local time is ambiguous; explicit UTC offset required")
 	}
-	return candidates[0].In(loc), nil
+	return candidates[0], nil
 }
 
 func normalizeReplacementInterval(item api.ScheduleReplanInterval, shiftVersionID uuid.UUID, businessDate string, loc *time.Location) (normalizedInterval, error) {
@@ -253,7 +266,7 @@ func normalizeReplacementInterval(item api.ScheduleReplanInterval, shiftVersionI
 	if !endAt.After(startAt) {
 		return normalizedInterval{}, errors.New("schedule lifecycle replacement interval ends before it starts")
 	}
-	breaks, err := normalizeBreaks(item.Breaks, startAt, loc)
+	breaks, err := normalizeBreaks(item.Breaks, startAt, endAt, loc)
 	if err != nil {
 		return normalizedInterval{}, err
 	}
@@ -271,6 +284,22 @@ func normalizeReplacement(replacement api.ScheduleReplanReplacement, timezone, b
 	if err != nil {
 		return nil, err
 	}
+	if replacement.Status == "explicit_off" {
+		if replacement.ShiftVersionID != nil || len(replacement.Intervals) > 0 {
+			return nil, errors.New("schedule lifecycle explicit_off replacement must not include intervals or shift_version_id")
+		}
+		return map[string]any{
+			"employment_id": employmentID.String(),
+			"business_date": businessDate,
+			"timezone":      timezone,
+			"status":        "explicit_off",
+			"source":        replacement.Source,
+			"intervals":     make([]normalizedInterval, 0),
+		}, nil
+	}
+	if replacement.Status != "work" || len(replacement.Intervals) == 0 {
+		return nil, errors.New("schedule lifecycle work replacement requires at least one interval")
+	}
 	seen := make(map[int]struct{}, len(replacement.Intervals))
 	intervals := make([]normalizedInterval, 0, len(replacement.Intervals))
 	for _, item := range replacement.Intervals {
@@ -278,7 +307,14 @@ func normalizeReplacement(replacement api.ScheduleReplanReplacement, timezone, b
 			return nil, errors.New("schedule lifecycle replacement has duplicate interval sort order")
 		}
 		seen[item.SortOrder] = struct{}{}
-		normalized, err := normalizeReplacementInterval(item, *replacement.ShiftVersionID, businessDate, loc)
+		versionPtr := item.ShiftVersionID
+		if versionPtr == nil {
+			versionPtr = replacement.ShiftVersionID
+		}
+		if versionPtr == nil {
+			return nil, errors.New("schedule lifecycle replacement interval requires shift_version_id")
+		}
+		normalized, err := normalizeReplacementInterval(item, *versionPtr, businessDate, loc)
 		if err != nil {
 			return nil, err
 		}
@@ -290,11 +326,57 @@ func normalizeReplacement(replacement api.ScheduleReplanReplacement, timezone, b
 			return nil, errors.New("schedule lifecycle replacement intervals overlap")
 		}
 	}
-	return map[string]any{"employment_id": employmentID.String(), "business_date": businessDate, "timezone": timezone, "status": replacement.Status, "source": replacement.Source, "shift_version_id": replacement.ShiftVersionID.String(), "intervals": intervals}, nil
+	doc := map[string]any{
+		"employment_id": employmentID.String(),
+		"business_date": businessDate,
+		"timezone":      timezone,
+		"status":        replacement.Status,
+		"source":        replacement.Source,
+		"intervals":     intervals,
+	}
+	if replacement.ShiftVersionID != nil {
+		doc["shift_version_id"] = replacement.ShiftVersionID.String()
+	}
+	return doc, nil
 }
 
-func normalizeBreaks(breaks []api.ScheduleReplanBreak, startAt time.Time, loc *time.Location) ([]map[string]any, error) {
-	result := make([]map[string]any, 0, len(breaks))
+func resolveBreakInstantInRange(clock time.Time, explicitOffset *int, rangeStart, rangeEnd time.Time, inclusiveStart bool, loc *time.Location) (time.Time, error) {
+	startInLoc := rangeStart.In(loc)
+	endInLoc := rangeEnd.In(loc)
+	startDay := time.Date(startInLoc.Year(), startInLoc.Month(), startInLoc.Day(), 0, 0, 0, 0, loc)
+	endDay := time.Date(endInLoc.Year(), endInLoc.Month(), endInLoc.Day(), 0, 0, 0, 0, loc)
+	matches := make([]time.Time, 0, 2)
+	for day := startDay; !day.After(endDay); day = day.AddDate(0, 0, 1) {
+		candidates, err := localTimeCandidates(day, clock, explicitOffset)
+		if err != nil {
+			continue
+		}
+		for _, candidate := range candidates {
+			afterStart := candidate.After(rangeStart)
+			if inclusiveStart {
+				afterStart = !candidate.Before(rangeStart)
+			}
+			if afterStart && !candidate.After(rangeEnd) {
+				matches = appendUniqueInstant(matches, candidate)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return time.Time{}, errors.New("schedule break local time is outside interval or does not exist in timezone")
+	}
+	if len(matches) > 1 {
+		return time.Time{}, errors.New("schedule break local time is ambiguous; explicit UTC offset required")
+	}
+	return matches[0], nil
+}
+
+func normalizeBreaks(breaks []api.ScheduleReplanBreak, startAt, endAt time.Time, loc *time.Location) ([]map[string]any, error) {
+	type resolvedBreak struct {
+		startAt time.Time
+		endAt   time.Time
+		payload map[string]any
+	}
+	resolved := make([]resolvedBreak, 0, len(breaks))
 	for _, item := range breaks {
 		start, err := parseLocalTime(item.Start)
 		if err != nil {
@@ -304,16 +386,43 @@ func normalizeBreaks(breaks []api.ScheduleReplanBreak, startAt time.Time, loc *t
 		if err != nil {
 			return nil, err
 		}
-		base := startAt
-		breakStart := time.Date(base.Year(), base.Month(), base.Day(), start.Hour(), start.Minute(), start.Second(), 0, loc)
-		if breakStart.Before(base) {
-			breakStart = breakStart.AddDate(0, 0, 1)
+		breakStart, err := resolveBreakInstantInRange(start, item.StartUTCOffsetMinutes, startAt, endAt, true, loc)
+		if err != nil {
+			return nil, err
 		}
-		breakEnd := time.Date(breakStart.Year(), breakStart.Month(), breakStart.Day(), end.Hour(), end.Minute(), end.Second(), 0, loc)
-		if !breakEnd.After(breakStart) {
-			breakEnd = breakEnd.AddDate(0, 0, 1)
+		breakEnd, err := resolveBreakInstantInRange(end, item.EndUTCOffsetMinutes, breakStart, endAt, false, loc)
+		if err != nil {
+			return nil, err
 		}
-		result = append(result, map[string]any{"start": start.Format("15:04:05"), "end": end.Format("15:04:05"), "start_at": breakStart, "end_at": breakEnd, "break_punch_mode": valueOrDefault(&item.BreakPunchMode, "none")})
+		entry := map[string]any{
+			"start":            start.Format("15:04:05"),
+			"end":              end.Format("15:04:05"),
+			"start_at":         breakStart,
+			"end_at":           breakEnd,
+			"break_punch_mode": valueOrDefault(&item.BreakPunchMode, "none"),
+		}
+		if item.StartUTCOffsetMinutes != nil {
+			entry["start_utc_offset_minutes"] = *item.StartUTCOffsetMinutes
+		}
+		if item.EndUTCOffsetMinutes != nil {
+			entry["end_utc_offset_minutes"] = *item.EndUTCOffsetMinutes
+		}
+		resolved = append(resolved, resolvedBreak{startAt: breakStart, endAt: breakEnd, payload: entry})
+	}
+	sort.Slice(resolved, func(i, j int) bool {
+		if !resolved[i].startAt.Equal(resolved[j].startAt) {
+			return resolved[i].startAt.Before(resolved[j].startAt)
+		}
+		return resolved[i].endAt.Before(resolved[j].endAt)
+	})
+	for i := 1; i < len(resolved); i++ {
+		if resolved[i].startAt.Before(resolved[i-1].endAt) {
+			return nil, errors.New("schedule interval breaks overlap")
+		}
+	}
+	result := make([]map[string]any, 0, len(resolved))
+	for _, item := range resolved {
+		result = append(result, item.payload)
 	}
 	return result, nil
 }
@@ -483,7 +592,7 @@ func markBreakWorkedTx(ctx context.Context, tx pgx.Tx, actorID, employmentID uui
 	var employerID uuid.UUID
 	var scheduledStart, scheduledEnd time.Time
 	var breaks []byte
-	if err := tx.QueryRow(ctx, `SELECT e.employer_id, ws.scheduled_start_at, ws.scheduled_end_at, ws.breaks_snapshot FROM work_segments ws JOIN employment_segments e ON e.id = ws.employment_id WHERE ws.id = $1::uuid AND ws.employment_id = $2::uuid AND ws.date = $3::date FOR UPDATE`, request.SegmentID, employmentID, businessDate).Scan(&employerID, &scheduledStart, &scheduledEnd, &breaks); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT e.employer_id, ws.scheduled_start_at, ws.scheduled_end_at, ws.breaks_snapshot FROM work_segments ws JOIN employment_segments e ON e.id = ws.employment_id JOIN schedule_day_revisions r ON r.id = ws.schedule_revision_id AND r.employment_id = ws.employment_id AND r.business_date = ws.date AND r.state = 'published' WHERE ws.id = $1::uuid AND ws.employment_id = $2::uuid AND ws.date = $3::date FOR UPDATE OF ws, r`, request.SegmentID, employmentID, businessDate).Scan(&employerID, &scheduledStart, &scheduledEnd, &breaks); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return api.MarkBreakWorkedResponse{}, api.ErrScheduleBreakOverrideInvalid
 		}
@@ -524,6 +633,9 @@ func (r ScheduleRepository) MarkBreakWorked(ctx context.Context, actorID, employ
 	}
 	var response api.MarkBreakWorkedResponse
 	err = service.WithTx(ctx, beginner, func(ctx context.Context, tx pgx.Tx) error {
+		if err := lockScheduleRevisionTargets(ctx, tx, []scheduleRevisionLockKey{{employmentID: employmentID, businessDate: businessDate}}); err != nil {
+			return err
+		}
 		resp, err := markBreakWorkedTx(ctx, tx, actorID, employmentID, businessDate, request, start, end)
 		if err != nil {
 			return err

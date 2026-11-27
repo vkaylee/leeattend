@@ -2,9 +2,8 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
-	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +33,10 @@ func (r ShiftSwapRepository) begin(ctx context.Context) (TxBeginner, error) {
 }
 
 func (r ShiftSwapRepository) CreateSwap(ctx context.Context, userID uuid.UUID, req api.CreateShiftSwapRequest) (api.ShiftSwapRequest, error) {
+	return r.createOfficialSwap(ctx, req.RequesterID, req.TargetID, userID, req.SwapDate, req.Reason, api.ShiftSwapPendingAdmin)
+}
+
+func (r ShiftSwapRepository) createOfficialSwap(ctx context.Context, requesterID, targetID, userID uuid.UUID, swapDate string, reason *string, initialStatus api.ShiftSwapStatus) (api.ShiftSwapRequest, error) {
 	tx, err := r.begin(ctx)
 	if err != nil {
 		return api.ShiftSwapRequest{}, err
@@ -42,64 +45,82 @@ func (r ShiftSwapRepository) CreateSwap(ctx context.Context, userID uuid.UUID, r
 	now := time.Now().UTC()
 	var result api.ShiftSwapRequest
 	err = service.WithTx(ctx, tx, func(ctx context.Context, db pgx.Tx) error {
-		reqEmployment, err := resolveActiveEmployment(ctx, db, req.RequesterID)
+		reqEmployment, err := resolveEmploymentOnDate(ctx, db, requesterID, swapDate)
 		if err != nil {
 			return api.ErrShiftSwapValidation
 		}
-		tgtEmployment, err := resolveActiveEmployment(ctx, db, req.TargetID)
+		tgtEmployment, err := resolveEmploymentOnDate(ctx, db, targetID, swapDate)
 		if err != nil {
 			return api.ErrShiftSwapValidation
 		}
 		var activeSwapExists bool
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE requester_id = $1 AND target_id = $2 AND swap_date = $3::date AND status NOT IN ('cancelled', 'rejected'))`, req.RequesterID, req.TargetID, req.SwapDate).Scan(&activeSwapExists); err != nil {
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE requester_id = $1 AND target_id = $2 AND swap_date = $3::date AND status NOT IN ('cancelled', 'rejected'))`, requesterID, targetID, swapDate).Scan(&activeSwapExists); err != nil {
 			return err
 		}
 		if activeSwapExists {
 			return api.ErrShiftSwapConflict
 		}
 		var conflictExists bool
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE (requester_id IN ($1, $2) OR target_id IN ($1, $2)) AND swap_date = $3::date AND status = 'approved')`, req.RequesterID, req.TargetID, req.SwapDate).Scan(&conflictExists); err != nil {
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE (requester_id IN ($1, $2) OR target_id IN ($1, $2)) AND swap_date = $3::date AND status = 'approved')`, requesterID, targetID, swapDate).Scan(&conflictExists); err != nil {
 			return err
 		}
 		if conflictExists {
 			return api.ErrShiftSwapConflict
 		}
-		reqShift, err := lookupShiftOnDate(ctx, db, reqEmployment, req.SwapDate)
+		reqRev, err := loadCurrentRevision(ctx, db, reqEmployment, swapDate, false)
 		if err != nil {
 			return err
 		}
-		tgtShift, err := lookupShiftOnDate(ctx, db, tgtEmployment, req.SwapDate)
+		tgtRev, err := loadCurrentRevision(ctx, db, tgtEmployment, swapDate, false)
 		if err != nil {
 			return err
 		}
-		if sameShift(reqShift, tgtShift) {
+		if err := ensureMutationPeriodOpen(ctx, db, reqRev.EmployerID, swapDate); err != nil {
+			return err
+		}
+		if tgtRev.EmployerID != reqRev.EmployerID {
+			if err := ensureMutationPeriodOpen(ctx, db, tgtRev.EmployerID, swapDate); err != nil {
+				return err
+			}
+		}
+		reqDoc, err := loadRevisionDocument(ctx, db, reqRev)
+		if err != nil {
+			return err
+		}
+		tgtDoc, err := loadRevisionDocument(ctx, db, tgtRev)
+		if err != nil {
+			return err
+		}
+		if sameOfficialSwapDay(reqDoc, tgtDoc) {
 			return api.ErrShiftSwapValidation
 		}
-		requesterRevisionID, requesterRevisionNumber, err := currentOfficialRevision(ctx, db, reqEmployment, req.SwapDate)
+		reqShift, err := primaryTemplateForRevision(ctx, db, reqRev.ID)
 		if err != nil {
 			return err
 		}
-		targetRevisionID, targetRevisionNumber, err := currentOfficialRevision(ctx, db, tgtEmployment, req.SwapDate)
+		tgtShift, err := primaryTemplateForRevision(ctx, db, tgtRev.ID)
 		if err != nil {
 			return err
 		}
-		_, err = db.Exec(ctx, `INSERT INTO shift_swap_requests (id, requester_id, target_id, swap_date, requester_template_id, target_template_id, requester_revision_id, requester_revision_number, target_revision_id, target_revision_number, status, reason, requested_by_user_id, approved_by_user_id, created_at, updated_at) VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, 'pending_admin', $11, $12, NULL, $13, $13)`, id, req.RequesterID, req.TargetID, req.SwapDate, reqShift, tgtShift, requesterRevisionID, requesterRevisionNumber, targetRevisionID, targetRevisionNumber, req.Reason, userID, now)
+		reqRevID, reqRevNum := reqRev.ID, reqRev.RevisionNumber
+		tgtRevID, tgtRevNum := tgtRev.ID, tgtRev.RevisionNumber
+		_, err = db.Exec(ctx, `INSERT INTO shift_swap_requests (id, requester_id, target_id, swap_date, requester_template_id, target_template_id, requester_revision_id, requester_revision_number, target_revision_id, target_revision_number, status, reason, requested_by_user_id, approved_by_user_id, created_at, updated_at) VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, $14, $14)`, id, requesterID, targetID, swapDate, reqShift, tgtShift, &reqRevID, &reqRevNum, &tgtRevID, &tgtRevNum, string(initialStatus), reason, userID, now)
 		if err != nil {
 			return err
 		}
 		result = api.ShiftSwapRequest{
 			ID:                      id,
-			RequesterID:             req.RequesterID,
-			TargetID:                req.TargetID,
-			SwapDate:                req.SwapDate,
-			RequesterRevisionID:     requesterRevisionID,
-			RequesterRevisionNumber: requesterRevisionNumber,
-			TargetRevisionID:        targetRevisionID,
-			TargetRevisionNumber:    targetRevisionNumber,
+			RequesterID:             requesterID,
+			TargetID:                targetID,
+			SwapDate:                swapDate,
+			RequesterRevisionID:     &reqRevID,
+			RequesterRevisionNumber: &reqRevNum,
+			TargetRevisionID:        &tgtRevID,
+			TargetRevisionNumber:    &tgtRevNum,
 			RequesterShiftID:        reqShift,
 			TargetShiftID:           tgtShift,
-			Status:                  api.ShiftSwapPendingAdmin,
-			Reason:                  req.Reason,
+			Status:                  initialStatus,
+			Reason:                  reason,
 			RequestedByUserID:       &userID,
 			CreatedAt:               now.Format(time.RFC3339),
 			UpdatedAt:               now.Format(time.RFC3339),
@@ -217,43 +238,16 @@ func (r ShiftSwapRepository) ApproveSwap(ctx context.Context, requestID, approve
 			if err != nil {
 				return err
 			}
-			if requesterRevisionID != nil || targetRevisionID != nil {
-				if requesterRevisionID == nil || targetRevisionID == nil || requesterRevisionNumber == nil || targetRevisionNumber == nil {
-					return api.ErrShiftSwapConflict
-				}
-				handled, err := approveOfficialSwap(ctx, db, requestID, approverID, requesterID, targetID, reqEmp, tgtEmp, swapDate, *requesterRevisionID, *requesterRevisionNumber, *targetRevisionID, *targetRevisionNumber)
-				if err != nil {
-					return err
-				}
-				if handled {
-					return nil
-				}
-			}
-			if err := guardLifecycleDateMutation(ctx, db, []uuid.UUID{reqEmp, tgtEmp}, []string{swapDate}); err != nil {
-				return err
-			}
-			note := fmt.Sprintf("Shift swap #%s", requestID)
-			targetVersion, err := resolveRosterShiftVersion(ctx, db, tgtShift, nil, swapDate)
-			if err != nil {
+			if requesterRevisionID == nil || targetRevisionID == nil || requesterRevisionNumber == nil || targetRevisionNumber == nil {
 				return api.ErrShiftSwapConflict
 			}
-			requesterVersion, err := resolveRosterShiftVersion(ctx, db, reqShift, nil, swapDate)
-			if err != nil {
-				return api.ErrShiftSwapConflict
-			}
-			if _, err := db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'active', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at`, uuid.New(), reqEmp, tgtShift, targetVersion, swapDate, note, now); err != nil {
-				return err
-			}
-			if _, err := db.Exec(ctx, `INSERT INTO shift_rosters (id, employment_id, template_id, shift_version_id, date, status, notes, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::date, 'active', $6, $7, $7) ON CONFLICT (employment_id, date) DO UPDATE SET template_id = EXCLUDED.template_id, shift_version_id = EXCLUDED.shift_version_id, status = EXCLUDED.status, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at`, uuid.New(), tgtEmp, reqShift, requesterVersion, swapDate, note, now); err != nil {
-				return err
-			}
-			if err := EnqueueRosterCacheInvalidation(ctx, db); err != nil {
+			if err := approveOfficialSwap(ctx, db, requestID, approverID, reqEmp, tgtEmp, swapDate, *requesterRevisionID, *requesterRevisionNumber, *targetRevisionID, *targetRevisionNumber); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	return finishLifecycleMutation(ctx, tx, err)
+	return err
 }
 
 func (r ShiftSwapRepository) Stats(ctx context.Context) (api.SwapStats, error) {
@@ -331,82 +325,7 @@ func (r ShiftSwapRepository) ListEmployeeSwaps(ctx context.Context, employeeID u
 }
 
 func (r ShiftSwapRepository) CreateESSSwap(ctx context.Context, requesterID, userID uuid.UUID, req api.EssCreateShiftSwapRequest) (api.ShiftSwapRequest, error) {
-	tx, err := r.begin(ctx)
-	if err != nil {
-		return api.ShiftSwapRequest{}, err
-	}
-	id := uuid.New()
-	now := time.Now().UTC()
-	var result api.ShiftSwapRequest
-	err = service.WithTx(ctx, tx, func(ctx context.Context, db pgx.Tx) error {
-		reqEmployment, err := resolveActiveEmployment(ctx, db, requesterID)
-		if err != nil {
-			return api.ErrShiftSwapValidation
-		}
-		tgtEmployment, err := resolveActiveEmployment(ctx, db, req.TargetID)
-		if err != nil {
-			return api.ErrShiftSwapValidation
-		}
-		var activeSwapExists bool
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE requester_id = $1 AND target_id = $2 AND swap_date = $3::date AND status NOT IN ('cancelled', 'rejected'))`, requesterID, req.TargetID, req.SwapDate).Scan(&activeSwapExists); err != nil {
-			return err
-		}
-		if activeSwapExists {
-			return api.ErrShiftSwapConflict
-		}
-		var conflictExists bool
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shift_swap_requests WHERE (requester_id IN ($1, $2) OR target_id IN ($1, $2)) AND swap_date = $3::date AND status = 'approved')`, requesterID, req.TargetID, req.SwapDate).Scan(&conflictExists); err != nil {
-			return err
-		}
-		if conflictExists {
-			return api.ErrShiftSwapConflict
-		}
-		reqShift, err := lookupShiftOnDate(ctx, db, reqEmployment, req.SwapDate)
-		if err != nil {
-			return err
-		}
-		tgtShift, err := lookupShiftOnDate(ctx, db, tgtEmployment, req.SwapDate)
-		if err != nil {
-			return err
-		}
-		if sameShift(reqShift, tgtShift) {
-			return api.ErrShiftSwapValidation
-		}
-		requesterRevisionID, requesterRevisionNumber, err := currentOfficialRevision(ctx, db, reqEmployment, req.SwapDate)
-		if err != nil {
-			return err
-		}
-		targetRevisionID, targetRevisionNumber, err := currentOfficialRevision(ctx, db, tgtEmployment, req.SwapDate)
-		if err != nil {
-			return err
-		}
-		_, err = db.Exec(ctx, `INSERT INTO shift_swap_requests (id, requester_id, target_id, swap_date, requester_template_id, target_template_id, requester_revision_id, requester_revision_number, target_revision_id, target_revision_number, status, reason, requested_by_user_id, approved_by_user_id, created_at, updated_at) VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, 'pending_target', $11, $12, NULL, $13, $13)`, id, requesterID, req.TargetID, req.SwapDate, reqShift, tgtShift, requesterRevisionID, requesterRevisionNumber, targetRevisionID, targetRevisionNumber, req.Reason, userID, now)
-		if err != nil {
-			return err
-		}
-		result = api.ShiftSwapRequest{
-			ID:                      id,
-			RequesterID:             requesterID,
-			TargetID:                req.TargetID,
-			SwapDate:                req.SwapDate,
-			RequesterRevisionID:     requesterRevisionID,
-			RequesterRevisionNumber: requesterRevisionNumber,
-			TargetRevisionID:        targetRevisionID,
-			TargetRevisionNumber:    targetRevisionNumber,
-			RequesterShiftID:        reqShift,
-			TargetShiftID:           tgtShift,
-			Status:                  api.ShiftSwapPendingTarget,
-			Reason:                  req.Reason,
-			RequestedByUserID:       &userID,
-			CreatedAt:               now.Format(time.RFC3339),
-			UpdatedAt:               now.Format(time.RFC3339),
-		}
-		return nil
-	})
-	if err != nil {
-		return api.ShiftSwapRequest{}, err
-	}
-	return result, nil
+	return r.createOfficialSwap(ctx, requesterID, req.TargetID, userID, req.SwapDate, req.Reason, api.ShiftSwapPendingTarget)
 }
 
 func (r ShiftSwapRepository) RespondSwap(ctx context.Context, targetID, requestID uuid.UUID, accept bool) error {
@@ -467,111 +386,165 @@ func (r ShiftSwapRepository) CancelSwap(ctx context.Context, requesterID, reques
 	})
 }
 
-func approveOfficialSwap(ctx context.Context, db pgx.Tx, requestID, approverID, requesterID, targetID, requesterEmploymentID, targetEmploymentID uuid.UUID, date string, requesterRevisionID uuid.UUID, requesterRevisionNumber int64, targetRevisionID uuid.UUID, targetRevisionNumber int64) (bool, error) {
+func approveOfficialSwap(ctx context.Context, db pgx.Tx, requestID, approverID, requesterEmploymentID, targetEmploymentID uuid.UUID, date string, requesterRevisionID uuid.UUID, requesterRevisionNumber int64, targetRevisionID uuid.UUID, targetRevisionNumber int64) error {
 	if requesterRevisionID == uuid.Nil || targetRevisionID == uuid.Nil {
-		return false, nil
+		return api.ErrShiftSwapConflict
 	}
-	employees := []uuid.UUID{requesterID, targetID}
-	sort.Slice(employees, func(i, j int) bool { return employees[i].String() < employees[j].String() })
-	if _, err := db.Exec(ctx, `SELECT id FROM employees WHERE id = ANY($1) ORDER BY id FOR UPDATE`, employees); err != nil {
-		return false, err
+	if err := lockScheduleRevisionTargets(ctx, db, []scheduleRevisionLockKey{
+		{employmentID: requesterEmploymentID, businessDate: date},
+		{employmentID: targetEmploymentID, businessDate: date},
+	}); err != nil {
+		return err
 	}
-	employments := []uuid.UUID{requesterEmploymentID, targetEmploymentID}
-	sort.Slice(employments, func(i, j int) bool { return employments[i].String() < employments[j].String() })
-	if _, err := db.Exec(ctx, `SELECT id FROM employment_segments WHERE id = ANY($1) ORDER BY id FOR UPDATE`, employments); err != nil {
-		return false, err
-	}
-	requester, err := loadCurrentRevision(ctx, db, requesterEmploymentID, date, true)
+	requester, err := loadCurrentRevision(ctx, db, requesterEmploymentID, date, false)
 	if err != nil {
-		return false, err
+		return err
 	}
-	target, err := loadCurrentRevision(ctx, db, targetEmploymentID, date, true)
+	target, err := loadCurrentRevision(ctx, db, targetEmploymentID, date, false)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if requester.ID != requesterRevisionID || requester.RevisionNumber != requesterRevisionNumber || target.ID != targetRevisionID || target.RevisionNumber != targetRevisionNumber {
-		return false, api.ErrShiftSwapConflict
+		return api.ErrShiftSwapConflict
 	}
 	if err := ensureMutationPeriodOpen(ctx, db, requester.EmployerID, date); err != nil {
-		return false, err
+		return err
 	}
-	if err := ensureMutationPeriodOpen(ctx, db, target.EmployerID, date); err != nil {
-		return false, err
+	if target.EmployerID != requester.EmployerID {
+		if err := ensureMutationPeriodOpen(ctx, db, target.EmployerID, date); err != nil {
+			return err
+		}
 	}
 	requesterDoc, err := loadRevisionDocument(ctx, db, requester)
 	if err != nil {
-		return false, err
+		return err
 	}
 	targetDoc, err := loadRevisionDocument(ctx, db, target)
 	if err != nil {
-		return false, err
+		return err
 	}
-	requesterDoc["employment_id"], targetDoc["employment_id"] = requesterEmploymentID.String(), targetEmploymentID.String()
-	requesterIntervals, requesterShiftVersion, requesterStatus := requesterDoc["intervals"], requesterDoc["shift_version_id"], requesterDoc["status"]
-	targetIntervals, targetShiftVersion, targetStatus := targetDoc["intervals"], targetDoc["shift_version_id"], targetDoc["status"]
-	replaceShiftVersion(requesterDoc, targetDoc)
-	replaceShiftVersion(targetDoc, requesterDoc)
-	targetDoc["intervals"], targetDoc["shift_version_id"], targetDoc["status"] = requesterIntervals, requesterShiftVersion, requesterStatus
-	requesterDoc["intervals"], requesterDoc["shift_version_id"], requesterDoc["status"] = targetIntervals, targetShiftVersion, targetStatus
+	newRequesterDoc, err := buildSwappedDayDocument(requesterEmploymentID, date, requester.Timezone, targetDoc)
+	if err != nil {
+		return err
+	}
+	newTargetDoc, err := buildSwappedDayDocument(targetEmploymentID, date, target.Timezone, requesterDoc)
+	if err != nil {
+		return err
+	}
 	batchID, now := uuid.New(), time.Now().UTC()
 	key := "shift-swap:" + requestID.String()
 	hash, err := hashJSON(map[string]any{"request_id": requestID.String(), "requester_revision": requesterRevisionID.String(), "target_revision": targetRevisionID.String()})
 	if err != nil {
-		return false, err
+		return err
 	}
 	reason := "Shift swap #" + requestID.String()
 	if _, err := db.Exec(ctx, `INSERT INTO schedule_publication_batches (id, idempotency_key, request_hash, mode, status, requested_by, operation, response_snapshot, actor_type, reason, timezone, range_start, range_end, published_at, affected_days) VALUES ($1, $2, $3, 'rotating', 'published', $4, 'replan', '{}'::jsonb, 'human', $5, $6, $7::date, $7::date, $8, 2)`, batchID, key, hash, approverID, reason, requester.Timezone, date, now); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := db.Exec(ctx, `SELECT set_config('schedule.lifecycle_publication', 'on', true)`); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := db.Exec(ctx, `UPDATE schedule_day_revisions SET state = 'superseded' WHERE id IN ($1, $2) AND state IN ('published', 'explicit_off')`, requester.ID, target.ID); err != nil {
-		return false, err
+		return err
 	}
-	if err := rejectConcreteScheduleOverlaps(ctx, db, []map[string]any{requesterDoc, targetDoc}); err != nil {
-		return false, err
+	if err := rejectConcreteScheduleOverlaps(ctx, db, []map[string]any{newRequesterDoc, newTargetDoc}); err != nil {
+		return err
 	}
-	newRequester, err := insertPublishedDay(ctx, db, batchID, publicationActor{ID: &approverID, Type: "human"}, reason, requester.Timezone, requesterDoc, now, &requester.ID)
+	newRequester, err := insertPublishedDay(ctx, db, batchID, publicationActor{ID: &approverID, Type: "human"}, reason, requester.Timezone, newRequesterDoc, now, &requester.ID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	newTarget, err := insertPublishedDay(ctx, db, batchID, publicationActor{ID: &approverID, Type: "human"}, reason, target.Timezone, targetDoc, now, &target.ID)
+	newTarget, err := insertPublishedDay(ctx, db, batchID, publicationActor{ID: &approverID, Type: "human"}, reason, target.Timezone, newTargetDoc, now, &target.ID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	response := jsonArg(map[string]any{"request_id": requestID.String(), "revision_ids": []string{newRequester.String(), newTarget.String()}})
 	if _, err := db.Exec(ctx, `UPDATE schedule_publication_batches SET response_snapshot = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, batchID, response); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO audit_logs (actor_id, target_resource_id, action, details, created_at, actor_type) VALUES ($1, $2, 'schedule.swap_replanned', $3, CURRENT_TIMESTAMP, 'human')`, approverID, batchID, response); err != nil {
-		return false, err
+		return err
 	}
-	return true, nil
+	return nil
 }
 
-func replaceShiftVersion(source, donor map[string]any) {
-	if intervals, ok := donor["intervals"].([]map[string]any); ok {
-		source["intervals"] = intervals
-	}
-	if value, ok := donor["shift_version_id"]; ok {
-		source["shift_version_id"] = value
-	}
-	if value, ok := donor["status"]; ok {
-		source["status"] = value
-	}
-}
-
-func currentOfficialRevision(ctx context.Context, db DBTX, employmentID uuid.UUID, date string) (*uuid.UUID, *int64, error) {
-	var revisionID *uuid.UUID
-	var revisionNumber *int64
-	if err := db.QueryRow(ctx, `SELECT id, revision_number FROM schedule_day_revisions WHERE employment_id = $1 AND business_date = $2::date AND state IN ('published', 'explicit_off') ORDER BY revision_number DESC LIMIT 1`, employmentID, date).Scan(&revisionID, &revisionNumber); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil, nil
+func buildSwappedDayDocument(recipientEmploymentID uuid.UUID, businessDate, recipientTimezone string, donor map[string]any) (map[string]any, error) {
+	status, _ := donor["status"].(string)
+	intervals := make([]map[string]any, 0)
+	if rawIntervals, ok := donor["intervals"].([]map[string]any); ok {
+		loc, err := time.LoadLocation(recipientTimezone)
+		if err != nil {
+			return nil, err
 		}
-		return nil, nil, err
+		intervals = make([]map[string]any, 0, len(rawIntervals))
+		for _, item := range rawIntervals {
+			cloned := make(map[string]any, len(item))
+			for k, v := range item {
+				cloned[k] = v
+			}
+			if startAt, ok := item["start_at"].(time.Time); ok {
+				cloned["start"] = startAt.In(loc).Format("15:04:05")
+			}
+			if endAt, ok := item["end_at"].(time.Time); ok {
+				cloned["end"] = endAt.In(loc).Format("15:04:05")
+			}
+			intervals = append(intervals, cloned)
+		}
 	}
-	return revisionID, revisionNumber, nil
+	return map[string]any{
+		"employment_id": recipientEmploymentID.String(),
+		"business_date": businessDate,
+		"timezone":      recipientTimezone,
+		"status":        status,
+		"source":        "manual",
+		"intervals":     intervals,
+	}, nil
+}
+
+func sameOfficialSwapDay(left, right map[string]any) bool {
+	leftStatus, _ := left["status"].(string)
+	rightStatus, _ := right["status"].(string)
+	if leftStatus != rightStatus {
+		return false
+	}
+	if leftStatus == "explicit_off" {
+		return true
+	}
+	canonical := func(doc map[string]any) string {
+		rawIntervals, ok := doc["intervals"].([]map[string]any)
+		if !ok {
+			return ""
+		}
+		type sig struct {
+			ShiftVersionID string          `json:"shift_version_id"`
+			StartAt        time.Time       `json:"start_at"`
+			EndAt          time.Time       `json:"end_at"`
+			Breaks         json.RawMessage `json:"breaks"`
+		}
+		items := make([]sig, 0, len(rawIntervals))
+		for _, interval := range rawIntervals {
+			sv, _ := interval["shift_version_id"].(string)
+			startAt, _ := interval["start_at"].(time.Time)
+			endAt, _ := interval["end_at"].(time.Time)
+			breaks, _ := interval["breaks"].(json.RawMessage)
+			items = append(items, sig{ShiftVersionID: sv, StartAt: startAt.UTC(), EndAt: endAt.UTC(), Breaks: breaks})
+		}
+		encoded, _ := json.Marshal(items)
+		return string(encoded)
+	}
+	return canonical(left) == canonical(right)
+}
+
+func primaryTemplateForRevision(ctx context.Context, db DBTX, revisionID uuid.UUID) (*uuid.UUID, error) {
+	var templateID uuid.UUID
+	err := db.QueryRow(ctx, `SELECT template_id FROM work_segments WHERE schedule_revision_id = $1 ORDER BY sort_order, id LIMIT 1`, revisionID).Scan(&templateID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &templateID, nil
 }
 
 func resolveEmploymentOnDate(ctx context.Context, db DBTX, employeeID uuid.UUID, date string) (uuid.UUID, error) {
@@ -581,35 +554,6 @@ func resolveEmploymentOnDate(ctx context.Context, db DBTX, employeeID uuid.UUID,
 		return uuid.Nil, api.ErrNoActiveEmployment
 	}
 	return employmentID, nil
-}
-
-func lookupShiftOnDate(ctx context.Context, db DBTX, employmentID uuid.UUID, date string) (*uuid.UUID, error) {
-	var shiftID *uuid.UUID
-	err := db.QueryRow(ctx, `SELECT template_id FROM shift_rosters WHERE employment_id = $1 AND date = $2::date`, employmentID, date).Scan(&shiftID)
-	if err == nil {
-		return shiftID, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-	err = db.QueryRow(ctx, `SELECT template_id FROM employee_shifts WHERE employment_id = $1 AND start_date <= $2::date AND (end_date IS NULL OR end_date >= $2::date) ORDER BY start_date DESC LIMIT 1`, employmentID, date).Scan(&shiftID)
-	if err == nil {
-		return shiftID, nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	return nil, err
-}
-
-func sameShift(left, right *uuid.UUID) bool {
-	if left == nil && right == nil {
-		return true
-	}
-	if left != nil && right != nil && *left == *right {
-		return true
-	}
-	return false
 }
 
 func batchLoadEmployeeNames(ctx context.Context, db DBTX, ids []uuid.UUID) (map[uuid.UUID]string, error) {

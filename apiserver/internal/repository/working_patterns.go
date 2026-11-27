@@ -48,8 +48,11 @@ func (r WorkingPatternRepository) CreatePattern(ctx context.Context, req api.Cre
 		if err != nil {
 			return err
 		}
+		daySortOrder := make(map[int]int)
 		for _, d := range req.Details {
-			_, err := db.Exec(ctx, `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id) VALUES ($1, $2, $3, $4)`, uuid.New(), patternID, d.ScheduleDay, d.ShiftID)
+			sortOrder := daySortOrder[d.ScheduleDay]
+			daySortOrder[d.ScheduleDay] = sortOrder + 1
+			_, err := db.Exec(ctx, `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id, sort_order) VALUES ($1, $2, $3, $4, $5)`, uuid.New(), patternID, d.ScheduleDay, d.ShiftID, sortOrder)
 			if err != nil {
 				return err
 			}
@@ -108,7 +111,7 @@ func (r WorkingPatternRepository) GetPatternDetails(ctx context.Context, pattern
 	if !exists {
 		return nil, api.ErrPatternNotFound
 	}
-	rows, err := db.Query(ctx, `SELECT id, pattern_id, schedule_day, template_id FROM working_pattern_details WHERE pattern_id = $1 ORDER BY schedule_day ASC`, patternID)
+	rows, err := db.Query(ctx, `SELECT id, pattern_id, schedule_day, template_id FROM working_pattern_details WHERE pattern_id = $1 ORDER BY schedule_day ASC, sort_order ASC, id ASC`, patternID)
 	if err != nil {
 		return nil, err
 	}
@@ -149,8 +152,11 @@ func (r WorkingPatternRepository) UpdatePattern(ctx context.Context, patternID u
 		if _, err := db.Exec(ctx, `DELETE FROM working_pattern_details WHERE pattern_id = $1`, patternID); err != nil {
 			return err
 		}
+		daySortOrder := make(map[int]int)
 		for _, d := range req.Details {
-			if _, err := db.Exec(ctx, `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id) VALUES ($1, $2, $3, $4)`, uuid.New(), patternID, d.ScheduleDay, d.ShiftID); err != nil {
+			sortOrder := daySortOrder[d.ScheduleDay]
+			daySortOrder[d.ScheduleDay] = sortOrder + 1
+			if _, err := db.Exec(ctx, `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id, sort_order) VALUES ($1, $2, $3, $4, $5)`, uuid.New(), patternID, d.ScheduleDay, d.ShiftID, sortOrder); err != nil {
 				return err
 			}
 		}
@@ -199,6 +205,9 @@ func (r WorkingPatternRepository) AssignPattern(ctx context.Context, employmentI
 	var assignment api.EmployeeWorkingPattern
 	err = service.WithTx(ctx, tx, func(ctx context.Context, db pgx.Tx) error {
 		var exists bool
+		if err := lockScheduleRevisionTargets(ctx, db, []scheduleRevisionLockKey{{employmentID: employmentID, businessDate: req.StartDate}}); err != nil {
+			return err
+		}
 		if err := guardLifecycleDateRange(ctx, db, []uuid.UUID{employmentID}, req.StartDate, patternEndDate(req.StartDate, req.EndDate)); err != nil {
 			return err
 		}
@@ -214,8 +223,10 @@ func (r WorkingPatternRepository) AssignPattern(ctx context.Context, employmentI
 		if !exists {
 			return api.ErrPatternNotFound
 		}
-		id := uuid.New()
-		_, err := db.Exec(ctx, `INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date, created_at, updated_at) VALUES ($1, $2, $3, $4::date, $5::date, $6::date, $7, $7)`, id, employmentID, req.PatternID, req.StartDate, req.EndDate, req.AnchorDate, now)
+		if err := patternComplianceValidator(ctx, db, employmentID, req); err != nil {
+			return err
+		}
+		id, err := insertPersonalPatternRule(ctx, db, employmentID, req.PatternID, req.StartDate, req.EndDate, req.AnchorDate)
 		if err != nil {
 			return err
 		}
@@ -243,9 +254,15 @@ func (r WorkingPatternRepository) BulkAssignPattern(ctx context.Context, req api
 	if err != nil {
 		return api.BulkAssignPatternResponse{}, err
 	}
-	now := time.Now().UTC()
 	var response api.BulkAssignPatternResponse
 	err = service.WithTx(ctx, tx, func(ctx context.Context, db pgx.Tx) error {
+		keys := make([]scheduleRevisionLockKey, 0, len(req.EmploymentIDs))
+		for _, employmentID := range req.EmploymentIDs {
+			keys = append(keys, scheduleRevisionLockKey{employmentID: employmentID, businessDate: req.StartDate})
+		}
+		if err := lockScheduleRevisionTargets(ctx, db, keys); err != nil {
+			return err
+		}
 		if err := guardLifecycleDateRange(ctx, db, req.EmploymentIDs, req.StartDate, patternEndDate(req.StartDate, req.EndDate)); err != nil {
 			return err
 		}
@@ -263,7 +280,7 @@ func (r WorkingPatternRepository) BulkAssignPattern(ctx context.Context, req api
 		if !exists {
 			return api.ErrPatternNotFound
 		}
-		rows, err := db.Query(ctx, `SELECT employment_id FROM employee_working_patterns WHERE start_date = $1::date AND employment_id = ANY($2)`, req.StartDate, req.EmploymentIDs)
+		rows, err := db.Query(ctx, `SELECT DISTINCT v.employment_id FROM schedule_assignment_rule_versions v JOIN schedule_assignment_rules r ON r.id = v.rule_id WHERE v.effective_from = $1::date AND v.employment_id = ANY($2) AND v.action_type = 'pattern' AND v.status = 'active' AND r.is_active AND r.archived_at IS NULL`, req.StartDate, req.EmploymentIDs)
 		if err != nil {
 			return err
 		}
@@ -287,7 +304,11 @@ func (r WorkingPatternRepository) BulkAssignPattern(ctx context.Context, req api
 			return nil
 		}
 		for _, empID := range req.EmploymentIDs {
-			_, err := db.Exec(ctx, `INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date, created_at, updated_at) VALUES ($1, $2, $3, $4::date, $5::date, $6::date, $7, $7)`, uuid.New(), empID, req.PatternID, req.StartDate, req.EndDate, req.AnchorDate, now)
+			assignReq := api.AssignPatternRequest{PatternID: req.PatternID, StartDate: req.StartDate, EndDate: req.EndDate, AnchorDate: req.AnchorDate, AllowWarnings: req.AllowWarnings, OverrideReason: req.OverrideReason}
+			if err := patternComplianceValidator(ctx, db, empID, assignReq); err != nil {
+				return err
+			}
+			_, err := insertPersonalPatternRule(ctx, db, empID, req.PatternID, req.StartDate, req.EndDate, req.AnchorDate)
 			if err != nil {
 				return err
 			}
@@ -305,9 +326,18 @@ func (r WorkingPatternRepository) BulkAssignPattern(ctx context.Context, req api
 	return response, nil
 }
 
-func patternEndDate(startDate string, endDate *string) string {
+func insertPersonalPatternRule(ctx context.Context, db DBTX, employmentID, patternID uuid.UUID, startDate string, endDate, anchorDate *string) (uuid.UUID, error) {
+	ruleID, versionID := uuid.New(), uuid.New()
+	if _, err := db.Exec(ctx, `INSERT INTO schedule_assignment_rules (id, name, scope_tier) VALUES ($1, 'Individual Pattern', 'personal')`, ruleID); err != nil {
+		return uuid.Nil, err
+	}
+	_, err := db.Exec(ctx, `INSERT INTO schedule_assignment_rule_versions (id, rule_id, version_number, effective_from, effective_to, priority, selector_type, employment_id, action_type, pattern_id, anchor_date) VALUES ($1, $2, 1, $3::date, $4::date, 80, 'employment', $5, 'pattern', $6, $7::date)`, versionID, ruleID, startDate, endDate, employmentID, patternID, anchorDate)
+	return versionID, err
+}
+
+func patternEndDate(_ string, endDate *string) string {
 	if endDate == nil || *endDate == "" {
-		return startDate
+		return ""
 	}
 	return *endDate
 }
@@ -317,7 +347,7 @@ func (r WorkingPatternRepository) EmploymentPatternHistory(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `SELECT id, employment_id, pattern_id, start_date::text, end_date::text, anchor_date::text, created_at, updated_at FROM employee_working_patterns WHERE employment_id = $1 ORDER BY start_date DESC`, employmentID)
+	rows, err := db.Query(ctx, `SELECT v.id, v.employment_id, v.pattern_id, v.effective_from::text, v.effective_to::text, v.anchor_date::text, v.created_at, v.created_at FROM schedule_assignment_rule_versions v WHERE v.employment_id = $1 AND v.action_type = 'pattern' ORDER BY v.effective_from DESC, v.created_at DESC, v.id DESC`, employmentID)
 	if err != nil {
 		return nil, err
 	}

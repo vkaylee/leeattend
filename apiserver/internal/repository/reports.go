@@ -299,7 +299,6 @@ LEFT JOIN LATERAL (
          AND te.entry_type = 'work'
          AND (
              (os.revision_id IS NOT NULL AND te_ws.schedule_revision_id = os.revision_id)
-             OR (te.segment_id IS NOT NULL AND te_ws.date = ads.date AND (os.revision_id IS NULL OR te_ws.schedule_revision_id IS NULL))
              OR (te.segment_id IS NULL AND (te.punch_in_time AT TIME ZONE COALESCE(NULLIF(os.timezone, ''), 'UTC'))::date = ads.date)
          )
 ) te ON TRUE

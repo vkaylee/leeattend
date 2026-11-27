@@ -59,49 +59,6 @@ export interface WorkSegment {
   updated_at: string;
 }
 
-export interface CreateWorkSegmentRequest {
-  break_config_override?: BreakConfigOverride | null;
-  compensation_rate?: number;
-  date: string;
-  employment_id: string;
-  gap_compensation_before?: string;
-  gap_compensation_rate_before?: number;
-  interval_id?: string | null;
-  notes?: string | null;
-  ot_config_override?: OtConfigOverride | null;
-  scheduled_end: string;
-  scheduled_start: string;
-  segment_status?: string;
-  segment_type?: string;
-  sort_order?: number;
-  source?: string;
-  source_detail?: WorkSegmentSourceDetail;
-  template_id: string;
-}
-
-export interface UpdateWorkSegmentRequest {
-  break_config_override?: BreakConfigOverride | null;
-  compensation_rate?: number | null;
-  gap_compensation_before?: string | null;
-  gap_compensation_rate_before?: number | null;
-  interval_id?: string | null;
-  notes?: string | null;
-  ot_config_override?: OtConfigOverride | null;
-  scheduled_end?: string | null;
-  scheduled_start?: string | null;
-  segment_status?: string | null;
-  segment_type?: string | null;
-  sort_order?: number | null;
-  source?: string | null;
-  source_detail?: WorkSegmentSourceDetail | null;
-  template_id?: string | null;
-}
-
-export interface BulkCreateWorkSegmentsRequest {
-  replace_existing?: boolean;
-  segments: CreateWorkSegmentRequest[];
-}
-
 // ── Shift Default Intervals ─────────────────────────────────────────────────
 
 export interface ShiftDefaultInterval {

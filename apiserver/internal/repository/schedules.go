@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,8 @@ func (r ScheduleRepository) begin(ctx context.Context) (TxBeginner, error) {
 
 type employeeRow struct {
 	employmentID      uuid.UUID
+	employerID        uuid.UUID
+	departmentID      *uuid.UUID
 	fullName          string
 	employeeIDNumber  string
 	tags              []string
@@ -106,23 +109,6 @@ func normalizedCycleDay(day, cycleLength int) int {
 	return day
 }
 
-type patternEntry struct {
-	patternID       uuid.UUID
-	startDate       time.Time
-	endDate         *time.Time
-	anchorDate      *time.Time
-	patternType     string
-	cycleLengthDays *int
-	scheduleDay     int
-	templateID      *uuid.UUID
-}
-
-type fixedShiftEntry struct {
-	templateID uuid.UUID
-	startDate  time.Time
-	endDate    *time.Time
-}
-
 type contractEntry struct {
 	employerID uuid.UUID
 	startDate  time.Time
@@ -145,23 +131,61 @@ type holidayEntry struct {
 	isPaid bool
 }
 
-type assignmentRuleWithDetails struct {
-	id        uuid.UUID
-	name      string
-	priority  int
-	startDate *time.Time
-	endDate   *time.Time
-	patternID uuid.UUID
-	cond      api.AssignmentRuleConditions
-	details   map[int][]uuid.UUID
+type patternDayDetail struct {
+	explicitOff bool
+	templateIDs []uuid.UUID
+}
+
+type unifiedScheduleRule struct {
+	ruleID          uuid.UUID
+	ruleVersionID   *uuid.UUID
+	name            string
+	scopeTier       string // "personal" or "group"
+	priority        int
+	effectiveFrom   *time.Time
+	effectiveTo     *time.Time
+	employmentID    *uuid.UUID
+	cond            api.AssignmentRuleConditions
+	actionType      string // "fixed_shift", "pattern", "explicit_off"
+	templateIDs     []uuid.UUID
+	patternID       *uuid.UUID
+	anchorDate      *time.Time
+	patternType     string // "weekly" or "rotation"
+	cycleLengthDays *int
+	patternDetails  map[int]patternDayDetail
+}
+
+type resolvedOrgContext struct {
+	employerID   *uuid.UUID
+	locationID   *uuid.UUID
+	departmentID *uuid.UUID
+}
+
+type resolvedShiftResult struct {
+	outcome               string // "work", "explicit_off", "missing", "conflict"
+	source                string // "roster", "assignment_rule", "pattern", "fixed", "conflict", "none"
+	shiftIDs              []*uuid.UUID
+	pinnedShiftVersionIDs []*uuid.UUID
+	ruleID                *uuid.UUID
+	ruleVersionID         *uuid.UUID
+	patternID             *uuid.UUID
+	rosterID              *uuid.UUID
+	traces                []api.ScheduleTrace
 }
 
 type resolvedScheduleDay struct {
+	employmentID          uuid.UUID
 	date                  string
+	outcome               string
 	shiftIDs              []*uuid.UUID
 	pinnedShiftVersionIDs []*uuid.UUID
 	breakWorkedOverrides  []api.ScheduleBreakWorkedOverride
 	source                string
+	ruleID                *uuid.UUID
+	ruleVersionID         *uuid.UUID
+	patternID             *uuid.UUID
+	rosterID              *uuid.UUID
+	orgContext            resolvedOrgContext
 	traces                []api.ScheduleTrace
 	isHoliday             bool
 	holidayPaid           bool
@@ -388,7 +412,7 @@ func resolveScheduleData(ctx context.Context, db DBTX, startDate, endDate time.T
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id WHERE emp.deleted_at IS NULL AND emp.id = ANY($1)`, employmentIDs).Scan(&total); err != nil {
 			return scheduleResolution{}, 0, err
 		}
-		rows, err := db.Query(ctx, `SELECT emp.id, e.full_name, COALESCE(t.employee_number, ''), e.tags, emp.primary_location_id, e.id, emp.start_date::text, emp.end_date::text FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id LEFT JOIN employment_relationships er ON er.id = emp.relationship_id AND er.employee_id = emp.employee_id LEFT JOIN employee_tenures t ON t.id = er.tenure_id AND t.employee_id = e.id AND t.deleted_at IS NULL AND t.start_date <= emp.start_date AND (t.end_date IS NULL OR t.end_date >= emp.start_date) WHERE emp.deleted_at IS NULL AND emp.id = ANY($1) ORDER BY emp.start_date DESC, emp.id ASC LIMIT $2 OFFSET $3`, employmentIDs, limit, offset)
+		rows, err := db.Query(ctx, `SELECT emp.id, emp.employer_id, emp.department_id, e.full_name, COALESCE(t.employee_number, ''), e.tags, emp.primary_location_id, e.id, emp.start_date::text, emp.end_date::text FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id LEFT JOIN employment_relationships er ON er.id = emp.relationship_id AND er.employee_id = emp.employee_id LEFT JOIN employee_tenures t ON t.id = er.tenure_id AND t.employee_id = e.id AND t.deleted_at IS NULL AND t.start_date <= emp.start_date AND (t.end_date IS NULL OR t.end_date >= emp.start_date) WHERE emp.deleted_at IS NULL AND emp.id = ANY($1) ORDER BY emp.start_date DESC, emp.id ASC LIMIT $2 OFFSET $3`, employmentIDs, limit, offset)
 		if err != nil {
 			return scheduleResolution{}, 0, err
 		}
@@ -401,7 +425,7 @@ func resolveScheduleData(ctx context.Context, db DBTX, startDate, endDate time.T
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id WHERE emp.deleted_at IS NULL AND emp.start_date <= $1::date AND (emp.end_date IS NULL OR emp.end_date >= $2::date)`, endStr, startStr).Scan(&total); err != nil {
 			return scheduleResolution{}, 0, err
 		}
-		rows, err := db.Query(ctx, `SELECT emp.id, e.full_name, COALESCE(t.employee_number, ''), e.tags, emp.primary_location_id, e.id, emp.start_date::text, emp.end_date::text FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id LEFT JOIN employment_relationships er ON er.id = emp.relationship_id AND er.employee_id = emp.employee_id LEFT JOIN employee_tenures t ON t.id = er.tenure_id AND t.employee_id = e.id AND t.deleted_at IS NULL AND t.start_date <= $1::date AND (t.end_date IS NULL OR t.end_date >= $2::date) WHERE emp.deleted_at IS NULL AND emp.start_date <= $1::date AND (emp.end_date IS NULL OR emp.end_date >= $2::date) ORDER BY emp.start_date DESC, emp.id ASC LIMIT $3 OFFSET $4`, endStr, startStr, limit, offset)
+		rows, err := db.Query(ctx, `SELECT emp.id, emp.employer_id, emp.department_id, e.full_name, COALESCE(t.employee_number, ''), e.tags, emp.primary_location_id, e.id, emp.start_date::text, emp.end_date::text FROM employees e JOIN employment_segments emp ON emp.employee_id = e.id LEFT JOIN employment_relationships er ON er.id = emp.relationship_id AND er.employee_id = emp.employee_id LEFT JOIN employee_tenures t ON t.id = er.tenure_id AND t.employee_id = e.id AND t.deleted_at IS NULL AND t.start_date <= $1::date AND (t.end_date IS NULL OR t.end_date >= $2::date) WHERE emp.deleted_at IS NULL AND emp.start_date <= $1::date AND (emp.end_date IS NULL OR emp.end_date >= $2::date) ORDER BY emp.start_date DESC, emp.id ASC LIMIT $3 OFFSET $4`, endStr, startStr, limit, offset)
 		if err != nil {
 			return scheduleResolution{}, 0, err
 		}
@@ -448,15 +472,7 @@ func resolveScheduleData(ctx context.Context, db DBTX, startDate, endDate time.T
 	if err != nil {
 		return scheduleResolution{}, 0, err
 	}
-	patterns, err := loadPatternAssignments(ctx, db, employmentIDsForLoad, startStr, endStr)
-	if err != nil {
-		return scheduleResolution{}, 0, err
-	}
-	rules, err := loadAssignmentRules(ctx, db)
-	if err != nil {
-		return scheduleResolution{}, 0, err
-	}
-	fixed, err := loadFixedShifts(ctx, db, employmentIDsForLoad, startStr, endStr)
+	unifiedRules, err := loadUnifiedScheduleRules(ctx, db, employmentIDsForLoad, startStr, endStr)
 	if err != nil {
 		return scheduleResolution{}, 0, err
 	}
@@ -495,6 +511,10 @@ func resolveScheduleData(ctx context.Context, db DBTX, startDate, endDate time.T
 					break
 				}
 			}
+			if employerID == nil && employee.employerID != uuid.Nil {
+				id := employee.employerID
+				employerID = &id
+			}
 			locationID = employee.primaryLocationID
 			for _, value := range assignments[employee.employmentID] {
 				if !current.Before(value.startDate) && (value.endDate == nil || !current.After(*value.endDate)) {
@@ -503,14 +523,33 @@ func resolveScheduleData(ctx context.Context, db DBTX, startDate, endDate time.T
 					break
 				}
 			}
+			activeDeptID := resolveEffectiveDepartmentID(current, employee.departmentID, deptHistory[employee.employeeID])
 			holiday, isHoliday := holidays[dateStr]
-			shiftIDs, source, traces := resolveEffectiveShift(employee.employmentID, employee.employeeID, employee.employeeIDNumber, employee.tags, current, int(current.Weekday()), locationID, employerID, rosters, patterns[employee.employmentID], rules, fixed[employee.employmentID], deptHistory[employee.employeeID])
-			resolved.days = append(resolved.days, resolvedScheduleDay{date: dateStr, shiftIDs: shiftIDs, pinnedShiftVersionIDs: func() []*uuid.UUID {
-				if assignment, ok := rosters[employee.employmentID.String()+":"+dateStr]; ok {
-					return []*uuid.UUID{assignment.shiftVersionID}
-				}
-				return nil
-			}(), breakWorkedOverrides: overrides[scheduleDayKey{employmentID: employee.employmentID, date: dateStr}], source: source, traces: traces, isHoliday: isHoliday, holidayPaid: holiday.isPaid, holidayName: stringPtr(holiday.name), timezone: resolvedTimezone(locationID, locationTimezones)})
+			dayRes := resolveUnifiedScheduleDay(
+				employee.employmentID, employee.employeeID, employee.employeeIDNumber, employee.tags,
+				current, int(current.Weekday()),
+				locationID, employerID, activeDeptID,
+				rosters, unifiedRules,
+			)
+			resolved.days = append(resolved.days, resolvedScheduleDay{
+				employmentID:          employee.employmentID,
+				date:                  dateStr,
+				outcome:               dayRes.outcome,
+				shiftIDs:              dayRes.shiftIDs,
+				pinnedShiftVersionIDs: dayRes.pinnedShiftVersionIDs,
+				breakWorkedOverrides:  overrides[scheduleDayKey{employmentID: employee.employmentID, date: dateStr}],
+				source:                dayRes.source,
+				ruleID:                dayRes.ruleID,
+				ruleVersionID:         dayRes.ruleVersionID,
+				patternID:             dayRes.patternID,
+				rosterID:              dayRes.rosterID,
+				orgContext:            resolvedOrgContext{employerID: employerID, locationID: locationID, departmentID: activeDeptID},
+				traces:                dayRes.traces,
+				isHoliday:             isHoliday,
+				holidayPaid:           holiday.isPaid,
+				holidayName:           stringPtr(holiday.name),
+				timezone:              resolvedTimezone(locationID, locationTimezones),
+			})
 		}
 		result.employees = append(result.employees, resolved)
 	}
@@ -564,22 +603,30 @@ func loadLocationTimezones(ctx context.Context, db DBTX, locationIDs []uuid.UUID
 	return result, rows.Err()
 }
 
-func resolveEffectiveShift(
-	employmentID, employeeID uuid.UUID,
+func resolveEffectiveDepartmentID(date time.Time, fallbackDeptID *uuid.UUID, deptHistory []deptHistoryEntry) *uuid.UUID {
+	for _, d := range deptHistory {
+		if !date.Before(d.effectiveDate) {
+			id := d.departmentID
+			return &id
+		}
+	}
+	return fallbackDeptID
+}
+
+func resolveUnifiedScheduleDay(
+	employmentID, _ uuid.UUID,
 	employeeIDNumber string,
 	tags []string,
 	date time.Time,
 	dow int,
-	activeLocID, activeEmployerID *uuid.UUID,
+	activeLocID, activeEmployerID, activeDeptID *uuid.UUID,
 	rosters map[string]rosterAssignment,
-	patterns []patternEntry,
-	rules []assignmentRuleWithDetails,
-	fixed []fixedShiftEntry,
-	deptHistory []deptHistoryEntry,
-) ([]*uuid.UUID, string, []api.ScheduleTrace) {
+	unifiedRules []unifiedScheduleRule,
+) resolvedShiftResult {
 	dateStr := date.Format("2006-01-02")
 	key := employmentID.String() + ":" + dateStr
 
+	// Tier 1: Explicit shift_rosters override (work with 1..N shifts or explicit_off).
 	if assignment, exists := rosters[key]; exists {
 		traces := []api.ScheduleTrace{{
 			RuleName: "Manual Roster",
@@ -587,132 +634,239 @@ func resolveEffectiveShift(
 			Status:   "applied",
 			Reason:   new("Directly assigned via roster"),
 		}}
-		return []*uuid.UUID{assignment.shiftID}, "roster", traces
-	}
-
-	matchedPatternShifts := make([]*uuid.UUID, 0)
-	var matchedPatternID *uuid.UUID
-	for _, p := range patterns {
-		if date.Before(p.startDate) || (p.endDate != nil && date.After(*p.endDate)) {
-			continue
+		var rosterID *uuid.UUID
+		if assignment.id != uuid.Nil {
+			id := assignment.id
+			rosterID = &id
 		}
-		if p.patternType == "rotation" {
-			anchor := p.startDate
-			if p.anchorDate != nil {
-				anchor = *p.anchorDate
-			}
-			cycleLen := 7
-			if p.cycleLengthDays != nil && *p.cycleLengthDays > 0 {
-				cycleLen = *p.cycleLengthDays
-			}
-			daysSince := normalizedCycleDay(calendarDayDifference(date, anchor), cycleLen)
-			if p.scheduleDay == daysSince {
-				matchedPatternShifts = append(matchedPatternShifts, p.templateID)
-				pid := p.patternID
-				matchedPatternID = &pid
-			}
-		} else {
-			if p.scheduleDay == dow {
-				matchedPatternShifts = append(matchedPatternShifts, p.templateID)
-				pid := p.patternID
-				matchedPatternID = &pid
+		if assignment.shiftID == nil {
+			return resolvedShiftResult{
+				outcome:  "explicit_off",
+				source:   "roster",
+				shiftIDs: []*uuid.UUID{nil},
+				rosterID: rosterID,
+				traces:   traces,
 			}
 		}
-	}
-	if len(matchedPatternShifts) > 0 {
-		traces := []api.ScheduleTrace{{
-			RuleID:   matchedPatternID,
-			RuleName: "Individual Pattern",
-			Priority: 80,
-			Status:   "applied",
-			Reason:   new("Assigned via individual working pattern"),
-		}}
-		return matchedPatternShifts, "pattern", traces
+		shiftIDs := make([]*uuid.UUID, 0, 1+len(assignment.additionalShifts))
+		pinned := make([]*uuid.UUID, 0, 1+len(assignment.additionalShifts))
+		shiftIDs = append(shiftIDs, assignment.shiftID)
+		pinned = append(pinned, assignment.shiftVersionID)
+		for _, extra := range assignment.additionalShifts {
+			if extra.TemplateID == uuid.Nil {
+				continue
+			}
+			tid := extra.TemplateID
+			shiftIDs = append(shiftIDs, &tid)
+			pinned = append(pinned, extra.ShiftVersionID)
+		}
+		return resolvedShiftResult{
+			outcome:               "work",
+			source:                "roster",
+			shiftIDs:              shiftIDs,
+			pinnedShiftVersionIDs: pinned,
+			rosterID:              rosterID,
+			traces:                traces,
+		}
 	}
 
-	var activeDeptID *uuid.UUID
-	for _, d := range deptHistory {
-		if !date.Before(d.effectiveDate) {
-			id := d.departmentID
-			activeDeptID = &id
-			break
+	// Tier 2: Personal rules.
+	// Per ADR-020: Personal tier beats Group tier (intentional precedence change vs legacy).
+	personalCandidates := make([]unifiedScheduleRule, 0, len(unifiedRules))
+	for _, rule := range unifiedRules {
+		if rule.scopeTier == "personal" && matchUnifiedRule(&rule, employmentID, date, activeDeptID, employeeIDNumber, tags, activeLocID, activeEmployerID) {
+			personalCandidates = append(personalCandidates, rule)
 		}
 	}
 
 	traces := make([]api.ScheduleTrace, 0)
-	allMatchedRules := make([]*assignmentRuleWithDetails, 0)
-	highestPriority := 0
-	for i := range rules {
-		rule := &rules[i]
-		if !matchRule(rule, date, activeDeptID, employeeIDNumber, tags, activeLocID, activeEmployerID) {
-			continue
-		}
-		allMatchedRules = append(allMatchedRules, rule)
-		if len(allMatchedRules) == 1 || rule.priority > highestPriority {
-			highestPriority = rule.priority
-		}
+	if res, matched := evaluateRuleTier(personalCandidates, date, dow, &traces); matched {
+		return res
 	}
-	matchedRules := make([]*assignmentRuleWithDetails, 0, len(allMatchedRules))
-	for _, rule := range allMatchedRules {
-		if rule.priority == highestPriority {
-			matchedRules = append(matchedRules, rule)
-		}
-	}
-	for _, rule := range allMatchedRules {
-		if rule.priority >= highestPriority {
-			continue
-		}
-		rid := rule.id
-		reason := "Overridden by higher priority rule"
-		traces = append(traces, api.ScheduleTrace{RuleID: &rid, RuleName: rule.name, Priority: rule.priority, Status: "overridden", Reason: &reason})
-	}
-	if len(matchedRules) > 1 {
-		for _, rule := range matchedRules {
-			rid := rule.id
-			reason := "Conflicts with another matching rule at same priority"
-			traces = append(traces, api.ScheduleTrace{RuleID: &rid, RuleName: rule.name, Priority: rule.priority, Status: "conflict", Reason: &reason})
-		}
-		return []*uuid.UUID{nil}, "conflict", traces
-	}
-	if len(matchedRules) == 1 {
-		rule := matchedRules[0]
-		rid := rule.id
-		reason := "Highest priority matching rule"
-		traces = append(traces, api.ScheduleTrace{RuleID: &rid, RuleName: rule.name, Priority: rule.priority, Status: "applied", Reason: &reason})
-		if sids, exists := rule.details[dow]; exists {
-			ptrs := make([]*uuid.UUID, len(sids))
-			for i := range sids {
-				id := sids[i]
-				if id != uuid.Nil {
-					ptrs[i] = &id
-				}
-			}
-			return ptrs, "assignment_rule", traces
+
+	// Tier 3: Group/Org rules.
+	groupCandidates := make([]unifiedScheduleRule, 0, len(unifiedRules))
+	for _, rule := range unifiedRules {
+		if rule.scopeTier == "group" && matchUnifiedRule(&rule, employmentID, date, activeDeptID, employeeIDNumber, tags, activeLocID, activeEmployerID) {
+			groupCandidates = append(groupCandidates, rule)
 		}
 	}
 
-	for _, f := range fixed {
-		if !date.Before(f.startDate) && (f.endDate == nil || !date.After(*f.endDate)) {
-			tid := f.templateID
-			traces = append(traces, api.ScheduleTrace{
-				RuleName: "Fixed Assignment",
-				Priority: 20,
-				Status:   "applied",
-				Reason:   new("Directly assigned shift"),
-			})
-			return []*uuid.UUID{&tid}, "fixed", traces
-		}
+	if res, matched := evaluateRuleTier(groupCandidates, date, dow, &traces); matched {
+		return res
 	}
 
-	return []*uuid.UUID{nil}, "none", traces
+	return resolvedShiftResult{
+		outcome:  "missing",
+		source:   "none",
+		shiftIDs: []*uuid.UUID{nil},
+		traces:   traces,
+	}
 }
 
-func matchRule(rule *assignmentRuleWithDetails, date time.Time, deptID *uuid.UUID, empNumber string, tags []string, locID, employerID *uuid.UUID) bool {
-	if rule.startDate != nil && date.Before(*rule.startDate) {
+type ruleActionOutcome struct {
+	kind        string // "work", "explicit_off", "no_match"
+	templateIDs []uuid.UUID
+}
+
+func evaluateRuleAction(rule *unifiedScheduleRule, date time.Time, dow int) ruleActionOutcome {
+	switch rule.actionType {
+	case "explicit_off":
+		return ruleActionOutcome{kind: "explicit_off"}
+	case "fixed_shift":
+		if len(rule.templateIDs) == 0 {
+			return ruleActionOutcome{kind: "no_match"}
+		}
+		return ruleActionOutcome{kind: "work", templateIDs: rule.templateIDs}
+	case "pattern":
+		targetDay := dow
+		if rule.patternType == "rotation" {
+			anchor := date
+			if rule.anchorDate != nil {
+				anchor = *rule.anchorDate
+			} else if rule.effectiveFrom != nil {
+				anchor = *rule.effectiveFrom
+			}
+			cycleLen := 7
+			if rule.cycleLengthDays != nil && *rule.cycleLengthDays > 0 {
+				cycleLen = *rule.cycleLengthDays
+			}
+			targetDay = normalizedCycleDay(calendarDayDifference(date, anchor), cycleLen)
+		}
+		detail, exists := rule.patternDetails[targetDay]
+		if !exists {
+			return ruleActionOutcome{kind: "no_match"}
+		}
+		if detail.explicitOff {
+			return ruleActionOutcome{kind: "explicit_off"}
+		}
+		if len(detail.templateIDs) == 0 {
+			return ruleActionOutcome{kind: "no_match"}
+		}
+		return ruleActionOutcome{kind: "work", templateIDs: detail.templateIDs}
+	default:
+		return ruleActionOutcome{kind: "no_match"}
+	}
+}
+
+func ruleTraceID(rule *unifiedScheduleRule) *uuid.UUID {
+	if rule.ruleID != uuid.Nil {
+		id := rule.ruleID
+		return &id
+	}
+	if rule.patternID != nil && *rule.patternID != uuid.Nil {
+		id := *rule.patternID
+		return &id
+	}
+	return nil
+}
+
+func evaluateRuleTier(candidates []unifiedScheduleRule, date time.Time, dow int, traces *[]api.ScheduleTrace) (resolvedShiftResult, bool) {
+	if len(candidates) == 0 {
+		return resolvedShiftResult{}, false
+	}
+	byPriority := make(map[int][]*unifiedScheduleRule)
+	priorities := make([]int, 0, len(candidates))
+	for i := range candidates {
+		rule := &candidates[i]
+		if _, seen := byPriority[rule.priority]; !seen {
+			priorities = append(priorities, rule.priority)
+		}
+		byPriority[rule.priority] = append(byPriority[rule.priority], rule)
+	}
+	sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
+
+	type concreteMatch struct {
+		rule    *unifiedScheduleRule
+		outcome ruleActionOutcome
+	}
+
+	for idx, prio := range priorities {
+		group := byPriority[prio]
+		concrete := make([]concreteMatch, 0, len(group))
+		for _, rule := range group {
+			outcome := evaluateRuleAction(rule, date, dow)
+			if outcome.kind == "no_match" {
+				reason := "Rule matched scope but had no schedule detail for business date"
+				*traces = append(*traces, api.ScheduleTrace{RuleID: ruleTraceID(rule), RuleName: rule.name, Priority: rule.priority, Status: "no_match", Reason: &reason})
+				continue
+			}
+			concrete = append(concrete, concreteMatch{rule: rule, outcome: outcome})
+		}
+		if len(concrete) == 0 {
+			continue
+		}
+
+		// Record lower-priority candidates in this tier as overridden.
+		for _, lowerPrio := range priorities[idx+1:] {
+			for _, lower := range byPriority[lowerPrio] {
+				reason := "Overridden by higher priority rule"
+				*traces = append(*traces, api.ScheduleTrace{RuleID: ruleTraceID(lower), RuleName: lower.name, Priority: lower.priority, Status: "overridden", Reason: &reason})
+			}
+		}
+
+		if len(concrete) > 1 {
+			for _, match := range concrete {
+				reason := "Conflicts with another matching rule at same priority"
+				*traces = append(*traces, api.ScheduleTrace{RuleID: ruleTraceID(match.rule), RuleName: match.rule.name, Priority: match.rule.priority, Status: "conflict", Reason: &reason})
+			}
+			return resolvedShiftResult{
+				outcome:  "conflict",
+				source:   "conflict",
+				shiftIDs: []*uuid.UUID{nil},
+				traces:   *traces,
+			}, true
+		}
+
+		winner := concrete[0]
+		reason := "Highest priority matching rule"
+		*traces = append(*traces, api.ScheduleTrace{RuleID: ruleTraceID(winner.rule), RuleName: winner.rule.name, Priority: winner.rule.priority, Status: "applied", Reason: &reason})
+
+		var ruleID *uuid.UUID
+		if winner.rule.ruleID != uuid.Nil {
+			id := winner.rule.ruleID
+			ruleID = &id
+		}
+		if winner.outcome.kind == "explicit_off" {
+			return resolvedShiftResult{
+				outcome:       "explicit_off",
+				source:        "assignment_rule",
+				shiftIDs:      []*uuid.UUID{nil},
+				ruleID:        ruleID,
+				ruleVersionID: winner.rule.ruleVersionID,
+				patternID:     winner.rule.patternID,
+				traces:        *traces,
+			}, true
+		}
+
+		shiftIDs := make([]*uuid.UUID, len(winner.outcome.templateIDs))
+		for i := range winner.outcome.templateIDs {
+			id := winner.outcome.templateIDs[i]
+			shiftIDs[i] = &id
+		}
+		return resolvedShiftResult{
+			outcome:       "work",
+			source:        "assignment_rule",
+			shiftIDs:      shiftIDs,
+			ruleID:        ruleID,
+			ruleVersionID: winner.rule.ruleVersionID,
+			patternID:     winner.rule.patternID,
+			traces:        *traces,
+		}, true
+	}
+
+	return resolvedShiftResult{}, false
+}
+
+func matchUnifiedRule(rule *unifiedScheduleRule, employmentID uuid.UUID, date time.Time, deptID *uuid.UUID, empNumber string, tags []string, locID, employerID *uuid.UUID) bool {
+	if rule.effectiveFrom != nil && date.Before(*rule.effectiveFrom) {
 		return false
 	}
-	if rule.endDate != nil && date.After(*rule.endDate) {
+	if rule.effectiveTo != nil && date.After(*rule.effectiveTo) {
 		return false
+	}
+	if rule.scopeTier == "personal" {
+		return rule.employmentID != nil && *rule.employmentID == employmentID
 	}
 	if rule.cond.DepartmentID != nil {
 		if deptID == nil || *deptID != *rule.cond.DepartmentID {
@@ -771,7 +925,7 @@ func scanEmployeeRows(rows interface {
 		var r employeeRow
 		var startStr string
 		var endStr *string
-		if err := rows.Scan(&r.employmentID, &r.fullName, &r.employeeIDNumber, &r.tags, &r.primaryLocationID, &r.employeeID, &startStr, &endStr); err != nil {
+		if err := rows.Scan(&r.employmentID, &r.employerID, &r.departmentID, &r.fullName, &r.employeeIDNumber, &r.tags, &r.primaryLocationID, &r.employeeID, &startStr, &endStr); err != nil {
 			return nil, err
 		}
 		if parsed, err := time.Parse("2006-01-02", startStr); err == nil {
@@ -886,13 +1040,20 @@ func loadHolidays(ctx context.Context, db DBTX, startStr, endStr string) (map[st
 	return res, rows.Err()
 }
 
+type rosterShiftSlot struct {
+	TemplateID     uuid.UUID  `json:"template_id"`
+	ShiftVersionID *uuid.UUID `json:"shift_version_id,omitempty"`
+}
+
 type rosterAssignment struct {
-	shiftID        *uuid.UUID
-	shiftVersionID *uuid.UUID
+	id               uuid.UUID
+	shiftID          *uuid.UUID
+	shiftVersionID   *uuid.UUID
+	additionalShifts []rosterShiftSlot
 }
 
 func loadShiftRosters(ctx context.Context, db DBTX, empIDs []uuid.UUID, startStr, endStr string) (map[string]rosterAssignment, error) {
-	rows, err := db.Query(ctx, `SELECT employment_id, template_id, shift_version_id, date::text FROM shift_rosters WHERE employment_id = ANY($1) AND date >= $2::date AND date <= $3::date`, empIDs, startStr, endStr)
+	rows, err := db.Query(ctx, `SELECT id, employment_id, template_id, shift_version_id, additional_shifts, date::text FROM shift_rosters WHERE employment_id = ANY($1) AND date >= $2::date AND date <= $3::date`, empIDs, startStr, endStr)
 	if err != nil {
 		return nil, err
 	}
@@ -901,157 +1062,157 @@ func loadShiftRosters(ctx context.Context, db DBTX, empIDs []uuid.UUID, startStr
 	for rows.Next() {
 		var empID uuid.UUID
 		var assignment rosterAssignment
+		var additionalRaw []byte
 		var dateStr string
-		if err := rows.Scan(&empID, &assignment.shiftID, &assignment.shiftVersionID, &dateStr); err != nil {
+		if err := rows.Scan(&assignment.id, &empID, &assignment.shiftID, &assignment.shiftVersionID, &additionalRaw, &dateStr); err != nil {
 			return nil, err
+		}
+		if len(additionalRaw) > 0 {
+			_ = json.Unmarshal(additionalRaw, &assignment.additionalShifts)
 		}
 		res[empID.String()+":"+dateStr] = assignment
 	}
 	return res, rows.Err()
 }
 
-func loadPatternAssignments(ctx context.Context, db DBTX, empIDs []uuid.UUID, startStr, endStr string) (map[uuid.UUID][]patternEntry, error) {
-	rows, err := db.Query(ctx, `SELECT ewp.employment_id, ewp.pattern_id, ewp.start_date::text, ewp.end_date::text, ewp.anchor_date::text,
-		wp.pattern_type, wp.cycle_length_days, wpd.schedule_day, wpd.template_id
-		FROM employee_working_patterns ewp
-		JOIN working_patterns wp ON wp.id = ewp.pattern_id
-		JOIN working_pattern_details wpd ON wpd.pattern_id = wp.id
-		WHERE ewp.employment_id = ANY($1) AND wp.deleted_at IS NULL AND wp.is_active = true
-		AND ewp.start_date <= $2::date AND (ewp.end_date IS NULL OR ewp.end_date >= $3::date)
-		ORDER BY ewp.created_at DESC`, empIDs, endStr, startStr)
+func loadUnifiedScheduleRules(ctx context.Context, db DBTX, empIDs []uuid.UUID, startStr, endStr string) ([]unifiedScheduleRule, error) {
+	rows, err := db.Query(ctx, `SELECT r.id, v.id, r.name, r.scope_tier, v.priority,
+		v.effective_from::text, v.effective_to::text,
+		v.employment_id, v.selector_payload,
+		v.action_type, v.pattern_id, v.anchor_date::text, v.action_payload,
+		COALESCE(wp.pattern_type, 'weekly'), wp.cycle_length_days
+		FROM schedule_assignment_rules r
+		JOIN schedule_assignment_rule_versions v ON v.rule_id = r.id
+		LEFT JOIN working_patterns wp ON wp.id = v.pattern_id AND wp.deleted_at IS NULL AND wp.is_active = true
+		WHERE r.is_active = true
+		  AND r.archived_at IS NULL
+		  AND v.status = 'active'
+		  AND v.effective_from <= $2::date
+		  AND (v.effective_to IS NULL OR v.effective_to >= $3::date)
+		  AND (v.selector_type = 'group_filter' OR v.employment_id = ANY($1))
+		ORDER BY v.priority DESC, r.created_at ASC, v.version_number DESC`, empIDs, endStr, startStr)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	res := make(map[uuid.UUID][]patternEntry)
+
+	rules := make([]unifiedScheduleRule, 0)
+	patternIDSet := make(map[uuid.UUID]struct{})
 	for rows.Next() {
-		var empID, patID uuid.UUID
-		var sStr string
-		var eStr, aStr *string
-		var pType string
+		var ruleID, versionID uuid.UUID
+		var name, scopeTier, effFromStr, actionType, patternType string
+		var effToStr, anchorStr *string
+		var priority int
+		var empID, patternID *uuid.UUID
+		var selectorRaw, actionRaw []byte
 		var cycleLen *int
-		var sday int
-		var tid *uuid.UUID
-		if err := rows.Scan(&empID, &patID, &sStr, &eStr, &aStr, &pType, &cycleLen, &sday, &tid); err != nil {
+		if err := rows.Scan(&ruleID, &versionID, &name, &scopeTier, &priority, &effFromStr, &effToStr, &empID, &selectorRaw, &actionType, &patternID, &anchorStr, &actionRaw, &patternType, &cycleLen); err != nil {
 			return nil, err
 		}
-		s, _ := time.Parse("2006-01-02", sStr)
-		var e, a *time.Time
-		if eStr != nil && *eStr != "" {
-			if p, err := time.Parse("2006-01-02", *eStr); err == nil {
-				e = &p
+		var cond api.AssignmentRuleConditions
+		if len(selectorRaw) > 0 {
+			_ = json.Unmarshal(selectorRaw, &cond)
+		}
+		var actionPayload struct {
+			TemplateIDs []uuid.UUID `json:"template_ids"`
+		}
+		if len(actionRaw) > 0 {
+			_ = json.Unmarshal(actionRaw, &actionPayload)
+		}
+		var effFrom, effTo, anchor *time.Time
+		if parsed, parseErr := time.Parse("2006-01-02", effFromStr); parseErr == nil {
+			effFrom = &parsed
+		}
+		if effToStr != nil && *effToStr != "" {
+			if parsed, parseErr := time.Parse("2006-01-02", *effToStr); parseErr == nil {
+				effTo = &parsed
 			}
 		}
-		if aStr != nil && *aStr != "" {
-			if p, err := time.Parse("2006-01-02", *aStr); err == nil {
-				a = &p
+		if anchorStr != nil && *anchorStr != "" {
+			if parsed, parseErr := time.Parse("2006-01-02", *anchorStr); parseErr == nil {
+				anchor = &parsed
 			}
 		}
-		res[empID] = append(res[empID], patternEntry{
-			patternID:       patID,
-			startDate:       s,
-			endDate:         e,
-			anchorDate:      a,
-			patternType:     pType,
+		if patternID != nil {
+			patternIDSet[*patternID] = struct{}{}
+		}
+		vid := versionID
+		rules = append(rules, unifiedScheduleRule{
+			ruleID:          ruleID,
+			ruleVersionID:   &vid,
+			name:            name,
+			scopeTier:       scopeTier,
+			priority:        priority,
+			effectiveFrom:   effFrom,
+			effectiveTo:     effTo,
+			employmentID:    empID,
+			cond:            cond,
+			actionType:      actionType,
+			templateIDs:     actionPayload.TemplateIDs,
+			patternID:       patternID,
+			anchorDate:      anchor,
+			patternType:     patternType,
 			cycleLengthDays: cycleLen,
-			scheduleDay:     sday,
-			templateID:      tid,
 		})
 	}
-	return res, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(patternIDSet) == 0 {
+		return rules, nil
+	}
+	patternIDs := make([]uuid.UUID, 0, len(patternIDSet))
+	for pid := range patternIDSet {
+		patternIDs = append(patternIDs, pid)
+	}
+	detailsByPattern, err := loadPatternDetailsMap(ctx, db, patternIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rules {
+		if rules[i].patternID != nil {
+			rules[i].patternDetails = detailsByPattern[*rules[i].patternID]
+		}
+	}
+	return rules, nil
 }
 
-func loadAssignmentRules(ctx context.Context, db DBTX) ([]assignmentRuleWithDetails, error) {
-	rows, err := db.Query(ctx, `SELECT ar.id, ar.name, ar.priority, ar.conditions, ar.pattern_id, ar.start_date::text, ar.end_date::text,
-		wpd.schedule_day, wpd.template_id
-		FROM working_pattern_assignment_rules ar
-		LEFT JOIN working_pattern_details wpd ON wpd.pattern_id = ar.pattern_id
-		WHERE ar.is_active = true
-		ORDER BY ar.priority DESC, ar.created_at ASC`)
+func loadPatternDetailsMap(ctx context.Context, db DBTX, patternIDs []uuid.UUID) (map[uuid.UUID]map[int]patternDayDetail, error) {
+	rows, err := db.Query(ctx, `SELECT wpd.pattern_id, wpd.schedule_day, wpd.template_id, wpd.day_outcome
+		FROM working_pattern_details wpd
+		JOIN working_patterns wp ON wp.id = wpd.pattern_id
+		WHERE wpd.pattern_id = ANY($1) AND wp.deleted_at IS NULL AND wp.is_active = true
+		ORDER BY wpd.pattern_id, wpd.schedule_day ASC, wpd.sort_order ASC, wpd.id ASC`, patternIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	rulesMap := make(map[uuid.UUID]*assignmentRuleWithDetails)
-	order := make([]uuid.UUID, 0)
+	result := make(map[uuid.UUID]map[int]patternDayDetail, len(patternIDs))
 	for rows.Next() {
-		var id uuid.UUID
-		var name string
-		var priority int
-		var condRaw []byte
-		var patID uuid.UUID
-		var sStr, eStr *string
-		var sday *int
-		var tid *uuid.UUID
-		if err := rows.Scan(&id, &name, &priority, &condRaw, &patID, &sStr, &eStr, &sday, &tid); err != nil {
+		var patternID uuid.UUID
+		var scheduleDay int
+		var templateID *uuid.UUID
+		var dayOutcome string
+		if err := rows.Scan(&patternID, &scheduleDay, &templateID, &dayOutcome); err != nil {
 			return nil, err
 		}
-		r, exists := rulesMap[id]
-		if !exists {
-			var cond api.AssignmentRuleConditions
-			_ = json.Unmarshal(condRaw, &cond)
-			var s, e *time.Time
-			if sStr != nil && *sStr != "" {
-				if p, err := time.Parse("2006-01-02", *sStr); err == nil {
-					s = &p
-				}
-			}
-			if eStr != nil && *eStr != "" {
-				if p, err := time.Parse("2006-01-02", *eStr); err == nil {
-					e = &p
-				}
-			}
-			r = &assignmentRuleWithDetails{
-				id:        id,
-				name:      name,
-				priority:  priority,
-				startDate: s,
-				endDate:   e,
-				patternID: patID,
-				cond:      cond,
-				details:   make(map[int][]uuid.UUID),
-			}
-			rulesMap[id] = r
-			order = append(order, id)
+		byDay := result[patternID]
+		if byDay == nil {
+			byDay = make(map[int]patternDayDetail)
+			result[patternID] = byDay
 		}
-		if sday != nil && tid != nil {
-			r.details[*sday] = append(r.details[*sday], *tid)
-		}
-	}
-	res := make([]assignmentRuleWithDetails, len(order))
-	for i, id := range order {
-		res[i] = *rulesMap[id]
-	}
-	return res, rows.Err()
-}
-
-func loadFixedShifts(ctx context.Context, db DBTX, empIDs []uuid.UUID, startStr, endStr string) (map[uuid.UUID][]fixedShiftEntry, error) {
-	rows, err := db.Query(ctx, `SELECT employment_id, template_id, start_date::text, end_date::text
-		FROM employee_shifts
-		WHERE employment_id = ANY($1) AND start_date <= $2::date AND (end_date IS NULL OR end_date >= $3::date)
-		ORDER BY created_at DESC`, empIDs, endStr, startStr)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	res := make(map[uuid.UUID][]fixedShiftEntry)
-	for rows.Next() {
-		var empID, tid uuid.UUID
-		var sStr string
-		var eStr *string
-		if err := rows.Scan(&empID, &tid, &sStr, &eStr); err != nil {
-			return nil, err
-		}
-		s, _ := time.Parse("2006-01-02", sStr)
-		var e *time.Time
-		if eStr != nil && *eStr != "" {
-			if p, err := time.Parse("2006-01-02", *eStr); err == nil {
-				e = &p
+		detail := byDay[scheduleDay]
+		if dayOutcome == "explicit_off" || templateID == nil {
+			if len(detail.templateIDs) == 0 {
+				detail.explicitOff = true
 			}
+		} else {
+			detail.explicitOff = false
+			detail.templateIDs = append(detail.templateIDs, *templateID)
 		}
-		res[empID] = append(res[empID], fixedShiftEntry{templateID: tid, startDate: s, endDate: e})
+		byDay[scheduleDay] = detail
 	}
-	return res, rows.Err()
+	return result, rows.Err()
 }
 
 func loadDeptHistory(ctx context.Context, db DBTX, employeeIDs []uuid.UUID) (map[uuid.UUID][]deptHistoryEntry, error) {

@@ -37,19 +37,27 @@ func (unavailableOfficePublisher) PublishScheduleOffice(context.Context, []byte,
 }
 
 type successfulOfficePublisher struct {
-	started chan struct{}
-	release chan struct{}
+	started   chan struct{}
+	release   chan struct{}
+	ctxCancel chan struct{}
 }
 
-func (p successfulOfficePublisher) PublishScheduleOffice(context.Context, []byte, string) (string, error) {
+func (p successfulOfficePublisher) PublishScheduleOffice(ctx context.Context, _ []byte, _ string) (string, error) {
 	close(p.started)
-	<-p.release
-	return "00000000-0000-0000-0000-000000000001", nil
+	select {
+	case <-ctx.Done():
+		if p.ctxCancel != nil {
+			close(p.ctxCancel)
+		}
+		return "", ctx.Err()
+	case <-p.release:
+		return "00000000-0000-0000-0000-000000000001", nil
+	}
 }
 
-func TestScheduleOfficeWorkerLeaseLossPreventsCompletion(t *testing.T) {
+func TestScheduleOfficeWorkerLeaseLossCancelsInFlightPublish(t *testing.T) {
 	store := &officeWorkerStore{heartbeatErr: errors.New("lease lost")}
-	publisher := successfulOfficePublisher{started: make(chan struct{}), release: make(chan struct{})}
+	publisher := successfulOfficePublisher{started: make(chan struct{}), release: make(chan struct{}), ctxCancel: make(chan struct{})}
 	worker, err := NewScheduleOfficeWorker(store, stubOfficeProducer{}, publisher)
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +73,11 @@ func TestScheduleOfficeWorkerLeaseLossPreventsCompletion(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("publisher did not start")
 	}
-	time.Sleep(5 * time.Millisecond)
-	close(publisher.release)
+	select {
+	case <-publisher.ctxCancel:
+	case <-time.After(time.Second):
+		t.Fatal("lease loss did not cancel publisher context")
+	}
 	select {
 	case <-done:
 	case <-time.After(time.Second):

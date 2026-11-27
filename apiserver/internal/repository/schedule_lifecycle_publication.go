@@ -160,6 +160,25 @@ func validateSystemOfficePreconditions(ctx context.Context, tx pgx.Tx, event Sch
 	return false, nil
 }
 
+func lookupExistingOfficialBatchID(ctx context.Context, tx DBTX, employmentID uuid.UUID, businessDate string) (uuid.UUID, error) {
+	var batchID *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT publication_batch_id
+		FROM schedule_day_revisions
+		WHERE employment_id = $1 AND business_date = $2::date AND state IN ('published', 'explicit_off')
+		ORDER BY revision_number DESC
+		LIMIT 1`, employmentID, businessDate).Scan(&batchID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, nil
+		}
+		return uuid.Nil, err
+	}
+	if batchID == nil {
+		return uuid.Nil, nil
+	}
+	return *batchID, nil
+}
+
 func publishSystemOfficeTx(ctx context.Context, tx pgx.Tx, event ScheduleOfficeCoverageEvent, idempotencyKey string) (uuid.UUID, error) {
 	if existingID, found, err := checkSystemOfficeIdempotency(ctx, tx, idempotencyKey); err != nil || found {
 		return existingID, err
@@ -172,12 +191,26 @@ func publishSystemOfficeTx(ctx context.Context, tx pgx.Tx, event ScheduleOfficeC
 		Reason:             "Approved office policy publication",
 		ExpectedRevisions:  map[string]int64{event.EmploymentID.String() + ":" + event.BusinessDate: 0},
 	}
-	if alreadyPublished, err := validateSystemOfficePreconditions(ctx, tx, event, request); err != nil || alreadyPublished {
+	if err := lockScheduleRevisionTargets(ctx, tx, []scheduleRevisionLockKey{{employmentID: event.EmploymentID, businessDate: event.BusinessDate}}); err != nil {
 		return uuid.Nil, err
+	}
+	alreadyPublished, err := validateSystemOfficePreconditions(ctx, tx, event, request)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if alreadyPublished {
+		return lookupExistingOfficialBatchID(ctx, tx, event.EmploymentID, event.BusinessDate)
 	}
 	day, err := resolveSystemOfficeDay(ctx, tx, event, &request)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	isFuture, err := isStrictlyFutureLocalDate(event.BusinessDate, request.Timezone, time.Now().UTC())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !isFuture {
+		return uuid.Nil, ErrScheduleOfficeNotFutureDate
 	}
 	preview, requestHash, err := insertSystemOfficePreview(ctx, tx, event, idempotencyKey, request, day)
 	if err != nil {
@@ -193,6 +226,17 @@ func publishSystemOfficeTx(ctx context.Context, tx pgx.Tx, event ScheduleOfficeC
 }
 
 func (r ScheduleRepository) PublishSystemScheduleOffice(ctx context.Context, payload []byte, idempotencyKey string) (string, error) {
+	return r.publishSystemScheduleOffice(ctx, payload, idempotencyKey, "")
+}
+
+func (r ScheduleRepository) PublishSystemScheduleOfficeFenced(ctx context.Context, payload []byte, jobID, leaseToken string) (string, error) {
+	if leaseToken == "" {
+		return "", ErrOutboxLeaseLost
+	}
+	return r.publishSystemScheduleOffice(ctx, payload, jobID, leaseToken)
+}
+
+func (r ScheduleRepository) publishSystemScheduleOffice(ctx context.Context, payload []byte, idempotencyKey, leaseToken string) (string, error) {
 	var event ScheduleOfficeCoverageEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return "", fmt.Errorf("decode schedule office event: %w", err)
@@ -210,11 +254,27 @@ func (r ScheduleRepository) PublishSystemScheduleOffice(ctx context.Context, pay
 		if err != nil {
 			return err
 		}
+		if leaseToken != "" {
+			jobID, token, err := parseLease(idempotencyKey, leaseToken)
+			if err != nil {
+				return err
+			}
+			var valid bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM outbox_jobs WHERE id = $1 AND status = 'processing' AND lease_token = $2 AND locked_until > clock_timestamp() FOR UPDATE)`, jobID, token).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return ErrOutboxLeaseLost
+			}
+		}
 		batchID = id
 		return nil
 	})
 	if err != nil {
 		return "", err
+	}
+	if batchID == uuid.Nil {
+		return "", nil
 	}
 	return batchID.String(), nil
 }
@@ -250,7 +310,8 @@ func rejectConcreteScheduleOverlaps(ctx context.Context, tx DBTX, days []map[str
 	var conflict bool
 	err := tx.QueryRow(ctx, `
 		WITH candidates AS (
-			SELECT * FROM jsonb_to_recordset($1::jsonb) AS c(employment_id uuid, business_date date, start_at timestamptz, end_at timestamptz)
+			SELECT c.*, row_number() OVER () AS ord
+			FROM jsonb_to_recordset($1::jsonb) AS c(employment_id uuid, business_date date, start_at timestamptz, end_at timestamptz)
 		), candidate_people AS (
 			SELECT c.*, em.employee_id
 			FROM candidates c JOIN employment_segments em ON em.id = c.employment_id
@@ -266,7 +327,7 @@ func rejectConcreteScheduleOverlaps(ctx context.Context, tx DBTX, days []map[str
 			  AND c.start_at < e.end_at AND e.start_at < c.end_at
 			UNION ALL
 			SELECT 1 FROM candidate_people a JOIN candidate_people b ON a.employee_id = b.employee_id
-			WHERE (a.employment_id, a.business_date, a.start_at) < (b.employment_id, b.business_date, b.start_at)
+			WHERE a.ord < b.ord
 			  AND a.start_at < b.end_at AND b.start_at < a.end_at
 		)`, jsonArg(candidates)).Scan(&conflict)
 	if err != nil {
@@ -379,17 +440,74 @@ func parsePublishedDayMeta(day map[string]any) (uuid.UUID, string, string, strin
 }
 
 func insertPublishedWorkSegments(ctx context.Context, tx pgx.Tx, employmentID, revisionID uuid.UUID, businessDate, source string, intervals []normalizedInterval) error {
-	groupKey := fmt.Sprintf("%s:%s", employmentID, businessDate)
+	defaultGroupKey := fmt.Sprintf("%s:%s", employmentID, businessDate)
 	for _, interval := range intervals {
-		if _, err := tx.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, template_id, interval_id, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, source, source_detail, schedule_revision_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, start_day_offset, end_day_offset, shift_group_key, start_utc_offset_minutes, end_utc_offset_minutes) SELECT $1, $2, $3::date, sv.template_id, NULL, $4, $5::time, $6::time, 'work', 'scheduled', $7, '{}'::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17 FROM shift_versions sv WHERE sv.id = $9`, uuid.New(), employmentID, businessDate, interval.SortOrder, interval.StartLocal, interval.EndLocal, source, revisionID, interval.ShiftVersionID, interval.StartAt, interval.EndAt, jsonArg(interval.Breaks), interval.StartDayOffset, interval.EndDayOffset, groupKey, interval.StartUTCOffsetMinutes, interval.EndUTCOffsetMinutes); err != nil {
+		groupKey := interval.ShiftGroupKey
+		if groupKey == "" {
+			groupKey = defaultGroupKey
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, template_id, interval_id, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, source, source_detail, schedule_revision_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, start_day_offset, end_day_offset, shift_group_key, start_utc_offset_minutes, end_utc_offset_minutes) SELECT $1, $2, $3::date, sv.template_id, NULL, $4, $5::time, $6::time, 'work', 'scheduled', $7, '{}'::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17 FROM shift_versions sv WHERE sv.id = $9`, uuid.New(), employmentID, businessDate, interval.SortOrder, interval.StartLocal, interval.EndLocal, source, revisionID, interval.ShiftVersionID, interval.StartAt, interval.EndAt, jsonArg(interval.Breaks), interval.StartDayOffset, interval.EndDayOffset, groupKey, interval.StartUTCOffsetMinutes, interval.EndUTCOffsetMinutes)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return api.ErrScheduleValidation
 		}
 	}
 	return nil
 }
 
+func optionalUUIDFromMap(value map[string]any, key string) (*uuid.UUID, error) {
+	raw, exists := value[key]
+	if !exists || raw == nil {
+		return nil, nil
+	}
+	text, ok := raw.(string)
+	if !ok || strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	parsed, err := uuid.Parse(text)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+func buildRevisionSourceSnapshot(source string, ruleVersionID *uuid.UUID, day map[string]any) []byte {
+	snapshot := map[string]any{
+		"source":           source,
+		"resolver_version": lifecycleResolverVersion,
+		"preview_result":   day,
+	}
+	if v, ok := day["rule_id"]; ok && v != nil {
+		snapshot["rule_id"] = v
+	}
+	if ruleVersionID != nil {
+		snapshot["rule_version_id"] = ruleVersionID.String()
+	}
+	if v, ok := day["pattern_id"]; ok && v != nil {
+		snapshot["pattern_id"] = v
+	}
+	if v, ok := day["roster_id"]; ok && v != nil {
+		snapshot["roster_id"] = v
+	}
+	if v, ok := day["shift_version_ids"]; ok && v != nil {
+		snapshot["shift_version_ids"] = v
+	} else if v, ok := day["shift_version_id"]; ok && v != nil {
+		snapshot["shift_version_ids"] = []any{v}
+	}
+	if v, ok := day["org_context"]; ok && v != nil {
+		snapshot["org_context"] = v
+	}
+	return jsonArg(snapshot)
+}
+
 func insertPublishedDay(ctx context.Context, tx pgx.Tx, batchID uuid.UUID, actor publicationActor, reason, timezone string, day map[string]any, publishedAt time.Time, previousRevisionID *uuid.UUID) (uuid.UUID, error) {
 	employmentID, businessDate, status, source, err := parsePublishedDayMeta(day)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	ruleVersionID, err := optionalUUIDFromMap(day, "rule_version_id")
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -398,8 +516,8 @@ func insertPublishedDay(ctx context.Context, tx pgx.Tx, batchID uuid.UUID, actor
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(revision_number), 0) + 1 FROM schedule_day_revisions WHERE employment_id = $1 AND business_date = $2::date`, employmentID, businessDate).Scan(&revisionNumber); err != nil {
 		return uuid.Nil, err
 	}
-	sourceSnapshot := jsonArg(map[string]any{"source": source, "resolver_version": lifecycleResolverVersion, "preview_result": day})
-	if _, err := tx.Exec(ctx, `INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type, published_actor_name, published_at, previous_revision_id) SELECT $1, e.id, e.employer_id, $2::date, $3, $4, 'draft', $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13 FROM employment_segments e WHERE e.id = $14`, revisionID, businessDate, timezone, revisionNumber, batchID, source, sourceSnapshot, lifecycleResolverVersion, strings.TrimSpace(reason), actor.ID, actor.Type, actor.Name, previousRevisionID, employmentID); err != nil {
+	sourceSnapshot := buildRevisionSourceSnapshot(source, ruleVersionID, day)
+	if _, err := tx.Exec(ctx, `INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, rule_version_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type, published_actor_name, published_at, previous_revision_id) SELECT $1, e.id, e.employer_id, $2::date, $3, $4, 'draft', $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, $14 FROM employment_segments e WHERE e.id = $15`, revisionID, businessDate, timezone, revisionNumber, batchID, ruleVersionID, source, sourceSnapshot, lifecycleResolverVersion, strings.TrimSpace(reason), actor.ID, actor.Type, actor.Name, previousRevisionID, employmentID); err != nil {
 		return uuid.Nil, err
 	}
 	if status == "work" {

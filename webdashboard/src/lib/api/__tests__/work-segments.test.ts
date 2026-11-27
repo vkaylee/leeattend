@@ -9,12 +9,7 @@ vi.mock("../helpers", () => ({
 import { apiFetch } from "../helpers";
 import {
   fetchWorkSegments,
-  createWorkSegment,
   getWorkSegment,
-  updateWorkSegment,
-  deleteWorkSegment,
-  bulkCreateWorkSegments,
-  scheduleWorkSegments,
   fetchShiftIntervals,
   createShiftInterval,
   updateShiftInterval,
@@ -73,66 +68,11 @@ describe("work-segments API", () => {
     await expect(fetchWorkSegments()).rejects.toThrow();
   });
 
-  it("createWorkSegment: POST returns segment", async () => {
-    const mock = { id: "seg-new", start_time: "09:00", end_time: "17:00" };
-    vi.mocked(apiFetch).mockResolvedValueOnce(okRes(mock));
-    const result = await createWorkSegment({ start_time: "09:00" } as never);
-    expect(result).toEqual(mock);
-    const opts = vi.mocked(apiFetch).mock.calls[0][1] as RequestInit;
-    expect(opts.method).toBe("POST");
-  });
-
   it("getWorkSegment: GET single", async () => {
     const mock = { id: "seg-1" };
     vi.mocked(apiFetch).mockResolvedValueOnce(okRes(mock));
     const result = await getWorkSegment("seg-1");
     expect(result).toEqual(mock);
-  });
-
-  it("updateWorkSegment: PUT returns updated", async () => {
-    const mock = { id: "seg-1", end_time: "18:00" };
-    vi.mocked(apiFetch).mockResolvedValueOnce(okRes(mock));
-    const result = await updateWorkSegment("seg-1", { end_time: "18:00" } as never);
-    expect(result).toEqual(mock);
-    const opts = vi.mocked(apiFetch).mock.calls[0][1] as RequestInit;
-    expect(opts.method).toBe("PUT");
-  });
-
-  it("deleteWorkSegment: DELETE", async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(okRes(undefined));
-    await deleteWorkSegment("seg-1");
-    const opts = vi.mocked(apiFetch).mock.calls[0][1] as RequestInit;
-    expect(opts.method).toBe("DELETE");
-    expect(vi.mocked(apiFetch).mock.calls[0][0]).toContain("/work-segments/seg-1");
-  });
-
-  it("bulkCreateWorkSegments: POST returns list", async () => {
-    const mock = [{ id: "seg-1" }, { id: "seg-2" }];
-    vi.mocked(apiFetch).mockResolvedValueOnce(okRes(mock));
-    const result = await bulkCreateWorkSegments({ segments: [] } as never);
-    expect(result).toEqual(mock);
-    expect(vi.mocked(apiFetch).mock.calls[0][0]).toContain("/work-segments/bulk");
-  });
-
-  it("scheduleWorkSegments: returns scheduled/skipped", async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(okRes({ scheduled: 5, skipped: 1 }));
-    const result = await scheduleWorkSegments({ start_date: "2026-01-01", end_date: "2026-01-31" });
-    expect(result).toEqual({ scheduled: 5, skipped: 1 });
-  });
-
-  it("createWorkSegment: ApiError on 500", async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(errRes(500, "Error", {}));
-    await expect(createWorkSegment({} as never)).rejects.toThrow();
-  });
-
-  it("bulkCreateWorkSegments: ApiError on 500", async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(errRes(500, "Error", {}));
-    await expect(bulkCreateWorkSegments({ segments: [] } as never)).rejects.toThrow();
-  });
-
-  it("scheduleWorkSegments: ApiError on 500", async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(errRes(500, "Error", {}));
-    await expect(scheduleWorkSegments({ start_date: "2026-01-01", end_date: "2026-01-31" })).rejects.toThrow();
   });
 
   it("fetchShiftIntervals: returns interval list", async () => {

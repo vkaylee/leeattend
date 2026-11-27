@@ -1015,13 +1015,9 @@ BEGIN
 
 
 
-    IF TG_TABLE_NAME IN ('shift_rosters', 'employee_shifts', 'employee_working_patterns') THEN
+    IF TG_TABLE_NAME = 'shift_rosters' THEN
 
         employment_text := COALESCE(new_data->>'employment_id', old_data->>'employment_id');
-
-        start_text := COALESCE(new_data->>'start_date', new_data->>'date', old_data->>'start_date', old_data->>'date');
-
-        end_text := COALESCE(new_data->>'end_date', new_data->>'date', old_data->>'end_date', old_data->>'date');
 
         SELECT EXISTS (
 
@@ -1055,9 +1051,15 @@ BEGIN
 
               AND r.employment_id = employment_text::uuid
 
-              AND (start_text IS NULL OR r.business_date >= start_text::date)
-
-              AND (end_text IS NULL OR r.business_date <= end_text::date)
+              AND (
+                  (TG_OP IN ('INSERT', 'UPDATE')
+                   AND (COALESCE(new_data->>'start_date', new_data->>'date') IS NULL OR r.business_date >= COALESCE(new_data->>'start_date', new_data->>'date')::date)
+                   AND (COALESCE(new_data->>'end_date', new_data->>'date') IS NULL OR r.business_date <= COALESCE(new_data->>'end_date', new_data->>'date')::date))
+                  OR
+                  (TG_OP IN ('UPDATE', 'DELETE')
+                   AND (COALESCE(old_data->>'start_date', old_data->>'date') IS NULL OR r.business_date >= COALESCE(old_data->>'start_date', old_data->>'date')::date)
+                   AND (COALESCE(old_data->>'end_date', old_data->>'date') IS NULL OR r.business_date <= COALESCE(old_data->>'end_date', old_data->>'date')::date))
+              )
 
         ) INTO blocked;
 
@@ -1067,9 +1069,9 @@ BEGIN
 
             SELECT 1
 
-            FROM employee_working_patterns a
+            FROM schedule_day_revisions r
 
-            JOIN schedule_day_revisions r ON r.employment_id = a.employment_id
+            JOIN schedule_assignment_rule_versions a ON a.id = r.rule_version_id
 
             JOIN employment_segments em ON em.id = r.employment_id AND em.deleted_at IS NULL
 
@@ -1143,17 +1145,17 @@ BEGIN
 
         ) INTO blocked;
 
-    ELSIF TG_TABLE_NAME IN ('working_pattern_assignment_rules', 'working_patterns') THEN
+    ELSIF TG_TABLE_NAME = 'working_patterns' THEN
 
         SELECT EXISTS (
 
             SELECT 1
 
-            FROM employee_working_patterns ewp
+            FROM schedule_day_revisions r
 
-            JOIN schedule_day_revisions r ON r.employment_id = ewp.employment_id
+            JOIN schedule_assignment_rule_versions ewp ON ewp.id = r.rule_version_id
 
-            JOIN employment_segments em ON em.id = ewp.employment_id AND em.deleted_at IS NULL
+            JOIN employment_segments em ON em.id = r.employment_id AND em.deleted_at IS NULL
 
             JOIN config_entries c
 
@@ -1175,19 +1177,9 @@ BEGIN
 
               AND ff.enabled = true
 
-              AND ewp.pattern_id = (CASE
-
-                    WHEN TG_TABLE_NAME = 'working_pattern_assignment_rules' THEN COALESCE(new_data->>'pattern_id', old_data->>'pattern_id')
-
-                    ELSE COALESCE(new_data->>'id', old_data->>'id')
-
-                  END)::uuid
+              AND ewp.pattern_id = COALESCE(new_data->>'id', old_data->>'id')::uuid
 
               AND r.state IN ('published', 'explicit_off')
-
-              AND r.business_date >= ewp.start_date
-
-              AND (ewp.end_date IS NULL OR r.business_date <= ewp.end_date)
 
         ) INTO blocked;
 
@@ -1255,6 +1247,8 @@ BEGIN
 
        AND NEW.publication_batch_id IS NOT DISTINCT FROM OLD.publication_batch_id
 
+       AND NEW.rule_version_id IS NOT DISTINCT FROM OLD.rule_version_id
+
        AND NEW.source = OLD.source
 
        AND NEW.source_snapshot = OLD.source_snapshot
@@ -1298,6 +1292,8 @@ BEGIN
        AND NEW.previous_revision_id IS NOT DISTINCT FROM OLD.previous_revision_id
 
        AND NEW.publication_batch_id IS NOT DISTINCT FROM OLD.publication_batch_id
+
+       AND NEW.rule_version_id IS NOT DISTINCT FROM OLD.rule_version_id
 
        AND NEW.source = OLD.source
 

@@ -149,11 +149,16 @@ func main() {
 		Handler: handler,
 	}
 
-	officeWorker, workerErr := service.NewScheduleOfficeWorkerWithHeartbeat(
+	officeWorker, workerErr := service.NewScheduleOfficeWorkerWithLogger(
 		repository.ScheduleOfficeOutboxStore{DB: db},
-		repository.ScheduleOfficeProducer{DB: db, Source: repository.ApprovedScheduleOfficePolicySource{}, Shadow: repository.ScheduleRepository{DB: db}.RunScheduleShadowComparison},
+		repository.ScheduleOfficeProducer{
+			DB:     db,
+			Source: repository.ApprovedScheduleOfficePolicySource{},
+			Logger: logger,
+		},
 		repository.ScheduleOfficePublisher{Publisher: repository.ScheduleRepository{DB: db}},
 		redisClient,
+		logger,
 	)
 	if workerErr != nil {
 		logger.Warn("schedule office worker disabled", "error", workerErr)

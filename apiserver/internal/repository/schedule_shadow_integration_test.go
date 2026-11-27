@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	api "github.com/vkaylee/leeattend/apiserver/internal/api"
@@ -56,6 +57,24 @@ func TestIntegrationScheduleShadowMismatchUpsertAndResolution(t *testing.T) {
 	}
 	if status != "resolved" {
 		t.Fatalf("mismatch status = %q", status)
+	}
+}
+
+func TestIntegrationScheduleShadowClampsEmploymentDates(t *testing.T) {
+	pool, ctx := requireIntegrationDatabase(t)
+	employerID, employeeID, employmentID := uuid.New(), uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO employers (id, name) VALUES ($1, 'shadow-range-test-employer')`, employerID); err != nil {
+		t.Fatalf("insert employer: %v", err)
+	}
+	seedIntegrationEmployeeGraphWithRange(t, ctx, pool, employeeID, employerID, employmentID, employeeID.String(), "shadow-range-test-employee", "2026-01-01", "2026-11-20", "2026-11-22")
+	start := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	result, err := (ScheduleRepository{DB: pool}).RunScheduleShadowComparison(ctx, employerID, start, end)
+	if err != nil {
+		t.Fatalf("compare shadow: %v", err)
+	}
+	if result.ComparedDays != 3 {
+		t.Fatalf("compared days = %d, want 3", result.ComparedDays)
 	}
 }
 

@@ -571,7 +571,7 @@ func (h *ESSHandler) writeError(w http.ResponseWriter, r *http.Request, err erro
 		apperror.WriteError(w, r, apperror.Forbidden(apperror.KeyForbidden))
 		return
 	}
-	if errors.Is(err, ErrShiftSwapConflict) || errors.Is(err, ErrAttendanceAlreadyWorking) || errors.Is(err, ErrAttendanceNotWorking) || errors.Is(err, ErrAttendanceInvalidTransition) || errors.Is(err, ErrAttendanceIdempotencyConflict) {
+	if errors.Is(err, ErrShiftSwapConflict) || errors.Is(err, ErrScheduleLockedPeriod) || errors.Is(err, ErrScheduleNoCurrentRevision) || errors.Is(err, ErrScheduleConflict) || errors.Is(err, ErrAttendanceAlreadyWorking) || errors.Is(err, ErrAttendanceNotWorking) || errors.Is(err, ErrAttendanceInvalidTransition) || errors.Is(err, ErrAttendanceIdempotencyConflict) {
 		apperror.WriteError(w, r, apperror.Conflict(apperror.KeyConflict))
 		return
 	}

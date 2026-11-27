@@ -142,14 +142,22 @@ func guardLifecycleDateMutation(ctx context.Context, db DBTX, employmentIDs []uu
 	return nil
 }
 
+func blockedRangeDates(startDate, endDate string) []string {
+	if endDate == "" {
+		return []string{startDate}
+	}
+	return []string{startDate, endDate}
+}
+
 func guardLifecycleDateRange(ctx context.Context, db DBTX, employmentIDs []uuid.UUID, startDate, endDate string) error {
-	if len(employmentIDs) == 0 || startDate == "" || endDate == "" {
+	if len(employmentIDs) == 0 || startDate == "" {
 		return nil
 	}
 	schema, err := lifecycleSchemaState(ctx, db)
 	if err != nil || !schema.any() {
 		return err
 	}
+	dates := blockedRangeDates(startDate, endDate)
 	managed, err := hasOfficialScheduleRange(ctx, db, schema.scheduleRevisions, employmentIDs, startDate, endDate)
 	if err != nil {
 		return err
@@ -158,7 +166,7 @@ func guardLifecycleDateRange(ctx context.Context, db DBTX, employmentIDs []uuid.
 		if !schema.complete() || !schema.legacyEvidence {
 			return ErrLifecycleSchemaUnavailable
 		}
-		return blockedMutation(employmentIDs, []string{startDate, endDate})
+		return blockedMutation(employmentIDs, dates)
 	}
 	periodManaged, err := hasClosedPeriod(ctx, db, schema, employmentIDs, startDate, endDate)
 	if err != nil {
@@ -168,14 +176,14 @@ func guardLifecycleDateRange(ctx context.Context, db DBTX, employmentIDs []uuid.
 		return ErrLifecycleSchemaUnavailable
 	}
 	if periodManaged {
-		return blockedMutation(employmentIDs, []string{startDate, endDate})
+		return blockedMutation(employmentIDs, dates)
 	}
 	activated, err := hasActivatedLifecycleScope(ctx, db, employmentIDs, startDate, endDate)
 	if err != nil {
 		return err
 	}
 	if activated {
-		return blockedMutation(employmentIDs, []string{startDate, endDate})
+		return blockedMutation(employmentIDs, dates)
 	}
 	return nil
 }
@@ -199,13 +207,14 @@ func guardLifecycleGlobalMutation(ctx context.Context, db DBTX) error {
 }
 
 func guardLifecyclePatternMutation(ctx context.Context, db DBTX, patternID uuid.UUID) error {
-	rows, err := db.Query(ctx, `SELECT employment_id, start_date::text, COALESCE(end_date, start_date)::text FROM employee_working_patterns WHERE pattern_id = $1`, patternID)
+	rows, err := db.Query(ctx, `SELECT v.employment_id, v.effective_from::text, COALESCE(v.effective_to::text, '') FROM schedule_assignment_rule_versions v JOIN schedule_assignment_rules r ON r.id = v.rule_id WHERE v.pattern_id = $1 AND v.employment_id IS NOT NULL AND v.status = 'active' AND r.is_active AND r.archived_at IS NULL`, patternID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	var employmentIDs []uuid.UUID
 	var startDate, endDate string
+	openEnded := false
 	for rows.Next() {
 		var employmentID uuid.UUID
 		var start, end string
@@ -216,7 +225,9 @@ func guardLifecyclePatternMutation(ctx context.Context, db DBTX, patternID uuid.
 		if startDate == "" || start < startDate {
 			startDate = start
 		}
-		if end > endDate {
+		if end == "" {
+			openEnded = true
+		} else if !openEnded && end > endDate {
 			endDate = end
 		}
 	}
@@ -226,16 +237,10 @@ func guardLifecyclePatternMutation(ctx context.Context, db DBTX, patternID uuid.
 	if len(employmentIDs) == 0 {
 		return guardLifecycleGlobalMutation(ctx, db)
 	}
-	return guardLifecycleDateRange(ctx, db, employmentIDs, startDate, endDate)
-}
-
-func guardLifecycleSegmentMutation(ctx context.Context, db DBTX, segmentID uuid.UUID) error {
-	var employmentID uuid.UUID
-	var date string
-	if err := db.QueryRow(ctx, `SELECT employment_id, date::text FROM work_segments WHERE id = $1`, segmentID).Scan(&employmentID, &date); err != nil {
-		return err
+	if openEnded {
+		endDate = ""
 	}
-	return guardLifecycleDateMutation(ctx, db, []uuid.UUID{employmentID}, []string{date})
+	return guardLifecycleDateRange(ctx, db, employmentIDs, startDate, endDate)
 }
 
 func guardLifecycleShiftMutation(ctx context.Context, db DBTX, templateID uuid.UUID) error {
@@ -288,7 +293,7 @@ func hasActivatedLifecycleScope(ctx context.Context, db DBTX, employmentIDs []uu
 		 AND c.config_key = 'schedule.lifecycle.enabled'
 		 AND c.value_bool = true
 		 AND daterange(c.effective_from, COALESCE(c.effective_to + 1, 'infinity'::date), '[)')
-		     && daterange($2::date, $3::date + 1, '[)')
+		     && daterange($2::date, CASE WHEN $3 = '' THEN 'infinity'::date ELSE $3::date + 1 END, '[)')
 		WHERE ff.flag_key = 'schedule_lifecycle' AND ff.enabled = true
 	)`, employmentIDs, startDate, endDate).Scan(&activated)
 	return activated, err
@@ -308,7 +313,7 @@ func hasOfficialScheduleRange(ctx context.Context, db DBTX, available bool, empl
 		return false, nil
 	}
 	var exists bool
-	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schedule_day_revisions WHERE employment_id = ANY($1) AND business_date BETWEEN $2::date AND $3::date AND state IN ('published', 'explicit_off'))`, employmentIDs, startDate, endDate).Scan(&exists)
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schedule_day_revisions WHERE employment_id = ANY($1) AND business_date >= $2::date AND ($3 = '' OR business_date <= $3::date) AND state IN ('published', 'explicit_off'))`, employmentIDs, startDate, endDate).Scan(&exists)
 	return exists, err
 }
 
@@ -318,12 +323,12 @@ func hasClosedPeriod(ctx context.Context, db DBTX, schema lifecycleSchema, emplo
 	}
 	var attendanceClosed, payrollLocked bool
 	if schema.attendancePeriods {
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attendance_periods p JOIN employment_segments e ON e.employer_id = p.employer_id WHERE e.id = ANY($1) AND p.status = 'closed' AND make_date(p.period_year, p.period_month, 1) <= $3::date AND (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day') >= $2::date)`, employmentIDs, startDate, endDate).Scan(&attendanceClosed); err != nil {
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attendance_periods p JOIN employment_segments e ON e.employer_id = p.employer_id WHERE e.id = ANY($1) AND p.status = 'closed' AND ($3 = '' OR make_date(p.period_year, p.period_month, 1) <= $3::date) AND (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day') >= $2::date)`, employmentIDs, startDate, endDate).Scan(&attendanceClosed); err != nil {
 			return false, err
 		}
 	}
 	if schema.payrollPeriods {
-		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payroll_periods p JOIN employment_segments e ON e.employer_id = p.employer_id WHERE e.id = ANY($1) AND p.status = 'locked' AND make_date(p.period_year, p.period_month, 1) <= $3::date AND (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day') >= $2::date)`, employmentIDs, startDate, endDate).Scan(&payrollLocked); err != nil {
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payroll_periods p JOIN employment_segments e ON e.employer_id = p.employer_id WHERE e.id = ANY($1) AND p.status = 'locked' AND ($3 = '' OR make_date(p.period_year, p.period_month, 1) <= $3::date) AND (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day') >= $2::date)`, employmentIDs, startDate, endDate).Scan(&payrollLocked); err != nil {
 			return false, err
 		}
 	}

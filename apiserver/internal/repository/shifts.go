@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
 	"github.com/vkaylee/leeattend/apiserver/internal/domain/compliance"
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
@@ -288,7 +287,6 @@ func (r ShiftRepository) AssignShift(ctx context.Context, actorID uuid.UUID, req
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
 	err = service.WithTx(ctx, tx, func(ctx context.Context, db pgx.Tx) error {
 		bounds, err := loadEmploymentComplianceBounds(ctx, db, req.EmploymentID)
 		if err != nil {
@@ -339,25 +337,24 @@ func (r ShiftRepository) AssignShift(ctx context.Context, actorID uuid.UUID, req
 				return &api.ShiftComplianceError{Hard: errors.Is(validationErr, compliance.ErrHardViolation), Violations: result.Violations}
 			}
 		}
-		_, err = db.Exec(ctx, `INSERT INTO employee_shifts (id, employment_id, template_id, start_date, end_date, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $6)`, uuid.New(), req.EmploymentID, req.ShiftID, startDate, endDate, now)
+		ruleID := uuid.New()
+		if _, err := db.Exec(ctx, `INSERT INTO schedule_assignment_rules (id, name, scope_tier) VALUES ($1, 'Fixed Assignment', 'personal')`, ruleID); err != nil {
+			return err
+		}
+		payload, err := marshalRuleActionPayload("fixed_shift", []uuid.UUID{req.ShiftID})
 		if err != nil {
-			if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" {
-				return api.ErrShiftAssignmentConflict
-			}
 			return err
 		}
-		if err := EnqueueRosterCacheInvalidation(ctx, db); err != nil {
-			return err
-		}
-		_ = actorID
-		return nil
+		_, err = db.Exec(ctx, `INSERT INTO schedule_assignment_rule_versions (id, rule_id, version_number, effective_from, effective_to, priority, selector_type, employment_id, action_type, action_payload, created_by)
+			VALUES ($1, $2, 1, $3, $4, 20, 'employment', $5, 'fixed_shift', $6::jsonb, $7)`, uuid.New(), ruleID, startDate, endDate, req.EmploymentID, payload, nullableActorID(actorID))
+		return err
 	})
 	return finishLifecycleMutation(ctx, tx, err)
 }
 
-func shiftEndDate(startDate string, endDate *string) string {
+func shiftEndDate(_ string, endDate *string) string {
 	if endDate == nil || *endDate == "" {
-		return startDate
+		return ""
 	}
 	return *endDate
 }

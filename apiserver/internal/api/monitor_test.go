@@ -314,6 +314,62 @@ func TestMonitorOverview_BuildOperationalSnapshot(t *testing.T) {
 	}
 }
 
+type mockMonitorOutboxRepo struct {
+	*mockMonitorRepo
+	telemetry MonitorOutboxTelemetry
+	err       error
+}
+
+func (m *mockMonitorOutboxRepo) GetOutboxTelemetry(_ context.Context) (MonitorOutboxTelemetry, error) {
+	if m.err != nil {
+		return MonitorOutboxTelemetry{}, m.err
+	}
+	return m.telemetry, nil
+}
+
+func TestMonitorOverview_OutboxTelemetrySeparatedFromRedis(t *testing.T) {
+	oldestQueuedAt := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	oldestJobID := uuid.New()
+	repo := &mockMonitorOutboxRepo{
+		mockMonitorRepo: newMockMonitorRepo(),
+		telemetry: MonitorOutboxTelemetry{
+			TaskTypeReliability: []MonitorOutboxJobType{
+				{TaskType: "ScheduleOfficeCoverageRefresh", Pending: 4, Processing: 1, DeadLetter: 2, Completed: 10},
+			},
+			OldestQueuedJob: &MonitorOldestJob{JobID: oldestJobID, TaskType: "ScheduleOfficeCoverageRefresh", QueuedAt: &oldestQueuedAt},
+		},
+	}
+	handler := MonitorHandler{Repo: repo}
+	snapshot, err := handler.buildOperationalSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("buildOperationalSnapshot: %v", err)
+	}
+	if snapshot.PendingTasks == nil || *snapshot.PendingTasks != 0 {
+		t.Fatalf("Redis PendingTasks = %v, want 0 (must not mix Postgres outbox counts into Redis counters)", snapshot.PendingTasks)
+	}
+	if snapshot.Outbox.Status != "available" || snapshot.Outbox.Source != "postgres.outbox_jobs" || len(snapshot.Outbox.TaskTypeReliability) != 1 || snapshot.Outbox.TaskTypeReliability[0].DeadLetter != 2 {
+		t.Fatalf("unexpected outbox telemetry: %+v", snapshot.Outbox)
+	}
+	if len(snapshot.JobTypeStats) != 0 || snapshot.OldestQueuedJob != nil || snapshot.Outbox.OldestQueuedJob == nil || snapshot.Outbox.OldestQueuedJob.JobID != oldestJobID {
+		t.Fatalf("outbox data mixed with other queues: %+v", snapshot)
+	}
+	if snapshot.Dependencies.OutboxSweeper.Status != "unavailable" {
+		t.Fatalf("backlog does not establish sweeper health: %+v", snapshot.Dependencies.OutboxSweeper)
+	}
+
+	repo.err = errors.New("db timeout")
+	errSnap, err := handler.buildOperationalSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("buildOperationalSnapshot on error: %v", err)
+	}
+	if errSnap.Outbox.Status != "unavailable" || errSnap.Outbox.ErrorCode == nil || *errSnap.Outbox.ErrorCode != "OUTBOX_TELEMETRY_UNAVAILABLE" {
+		t.Fatalf("expected explicit outbox error: %+v", errSnap.Outbox)
+	}
+	if errSnap.Dependencies.OutboxSweeper.Status != "unavailable" {
+		t.Fatalf("expected unavailable outbox health on error, got %+v", errSnap.Dependencies.OutboxSweeper)
+	}
+}
+
 func TestMonitorJobs_Validation(t *testing.T) {
 	admin := uuid.New()
 	handler := MonitorHandler{Authorizer: monitorInfraAuthz(admin)}

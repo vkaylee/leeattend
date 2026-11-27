@@ -181,6 +181,9 @@ func TestReportRepository_GetAttendanceReportDailyMapsOTClaimStatus(t *testing.T
 	if !strings.Contains(dataQuery, "COALESCE(ads.ot_status::text, 'none')") {
 		t.Fatalf("daily query must normalize missing status to none: %s", dataQuery)
 	}
+	if strings.Contains(dataQuery, "OR (te.segment_id IS NOT NULL AND te_ws.date = ads.date") || !strings.Contains(dataQuery, "te_ws.schedule_revision_id = os.revision_id") || !strings.Contains(dataQuery, "te.segment_id IS NULL AND") {
+		t.Fatal("daily report must use official segments while retaining unscheduled punches")
+	}
 
 	var got []api.DailyAttendanceRow
 	if err := json.Unmarshal(response.Data, &got); err != nil {

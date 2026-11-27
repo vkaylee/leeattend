@@ -276,8 +276,9 @@ func TestScheduleLifecycleCreatePreviewRejectsInvalidScopeBeforeWrites(t *testin
 
 func TestSanitizedPreviewDayWorkIncludesAllIntervalsAndNoPII(t *testing.T) {
 	versionID := uuid.New()
-	start, end := "08:00:00", "17:00:00"
-	version := shiftVersionInfo{id: versionID, effectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), intervals: []shiftIntervalInfo{{sortOrder: 0, startTime: &start, endTime: &end}, {sortOrder: 1, startTime: &start, endTime: &end}}}
+	start1, end1 := "08:00:00", "12:00:00"
+	start2, end2 := "13:00:00", "17:00:00"
+	version := shiftVersionInfo{id: versionID, effectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), intervals: []shiftIntervalInfo{{sortOrder: 0, startTime: &start1, endTime: &end1}, {sortOrder: 1, startTime: &start2, endTime: &end2}}}
 	shiftID := uuid.New()
 	day, err := sanitizedPreviewDay(resolvedScheduleDay{date: "2026-11-16", shiftIDs: []*uuid.UUID{&shiftID}, source: "pattern", timezone: "UTC", traces: []api.ScheduleTrace{{RuleName: "private name", Status: "applied", Priority: 80, Reason: new("private reason")}}}, map[uuid.UUID]shiftTemplateInfo{shiftID: {versions: []shiftVersionInfo{version}}})
 	if err != nil {
@@ -437,7 +438,7 @@ func TestInsertPublishedDayCarriesPreviousRevisionID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert published day: %v", err)
 	}
-	if len(insertArgs) < 14 || insertArgs[12] != &previousID {
+	if len(insertArgs) < 15 || insertArgs[13] != &previousID {
 		t.Fatalf("previous revision argument missing: %#v", insertArgs)
 	}
 }
@@ -558,5 +559,103 @@ func TestScheduleLifecyclePublishReplaysBeforePreviewAndGuards(t *testing.T) {
 	}
 	if tx.committed == false {
 		t.Fatal("idempotent replay must commit read-only transaction")
+	}
+}
+
+func TestReplanReplacementSupportsExplicitOffAndPerIntervalVersions(t *testing.T) {
+	empID := uuid.New()
+	v1, v2 := uuid.New(), uuid.New()
+
+	off := api.ScheduleReplanReplacement{Status: "explicit_off", Source: "manual"}
+	if !validReplacementShape(off) {
+		t.Fatal("expected explicit_off replacement shape to be valid")
+	}
+	offDoc, err := normalizeReplacement(off, "UTC", "2026-11-20", empID)
+	if err != nil {
+		t.Fatalf("normalize explicit_off: %v", err)
+	}
+	if canonicalStoredReplacementHash(offDoc, "UTC", "2026-11-20", empID) != replacementHash(off, "UTC", "2026-11-20", empID) {
+		t.Fatal("explicit_off stored replacement hash did not round-trip")
+	}
+
+	if validReplacementShape(api.ScheduleReplanReplacement{Status: "explicit_off", Source: "manual", ShiftVersionID: &v1}) {
+		t.Fatal("explicit_off with shift_version_id must be rejected")
+	}
+
+	multi := api.ScheduleReplanReplacement{
+		Status: "work",
+		Source: "manual",
+		Intervals: []api.ScheduleReplanInterval{
+			{SortOrder: 0, ShiftVersionID: &v1, Start: "08:00", End: "12:00", Breaks: []api.ScheduleReplanBreak{{Start: "10:00", End: "10:15"}}},
+			{SortOrder: 1, ShiftVersionID: &v2, Start: "13:00", End: "17:00", Breaks: []api.ScheduleReplanBreak{{Start: "15:00", End: "15:15"}}},
+		},
+	}
+	if !validReplacementShape(multi) {
+		t.Fatal("expected multi-interval per-version replacement shape to be valid")
+	}
+	multiDoc, err := normalizeReplacement(multi, "UTC", "2026-11-20", empID)
+	if err != nil {
+		t.Fatalf("normalize multi-interval: %v", err)
+	}
+	if canonicalStoredReplacementHash(multiDoc, "UTC", "2026-11-20", empID) != replacementHash(multi, "UTC", "2026-11-20", empID) {
+		t.Fatal("multi-interval stored replacement hash did not round-trip")
+	}
+}
+
+func TestNormalizeBreaksEnforcesBoundsOverlapAndDSTSafety(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("load New York tz: %v", err)
+	}
+
+	// Normal shift: out-of-bounds and overlapping breaks must fail.
+	dayStart := time.Date(2026, 6, 10, 8, 0, 0, 0, ny)
+	dayEnd := time.Date(2026, 6, 10, 17, 0, 0, 0, ny)
+	if _, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "18:00", End: "18:30"}}, dayStart, dayEnd, ny); err == nil {
+		t.Fatal("expected out-of-bounds break to fail")
+	}
+	if _, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "12:00", End: "13:00"}, {Start: "12:30", End: "13:30"}}, dayStart, dayEnd, ny); err == nil {
+		t.Fatal("expected overlapping breaks to fail")
+	}
+
+	// Spring-forward overnight (2026-03-07 22:00 -> 2026-03-08 06:00): 02:30 does not exist on 2026-03-08.
+	springStart := time.Date(2026, 3, 7, 22, 0, 0, 0, ny)
+	springEnd := time.Date(2026, 3, 8, 6, 0, 0, 0, ny)
+	if _, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "02:30", End: "03:00"}}, springStart, springEnd, ny); err == nil {
+		t.Fatal("expected spring-forward non-existent break time to fail")
+	}
+
+	// Overnight starting ON spring-forward evening (2026-03-08 22:00 -> 2026-03-09 06:00): 02:30 on Mar 9 exists and must succeed.
+	nextNightStart := time.Date(2026, 3, 8, 22, 0, 0, 0, ny)
+	nextNightEnd := time.Date(2026, 3, 9, 6, 0, 0, 0, ny)
+	if breaks, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "02:30", End: "03:00"}}, nextNightStart, nextNightEnd, ny); err != nil || len(breaks) != 1 {
+		t.Fatalf("expected valid post-DST overnight break, got len=%d err=%v", len(breaks), err)
+	}
+
+	// Fall-back overnight (2026-10-31 22:00 -> 2026-11-01 06:00): 01:30 is ambiguous without explicit UTC offset.
+	fallStart := time.Date(2026, 10, 31, 22, 0, 0, 0, ny)
+	fallEnd := time.Date(2026, 11, 1, 6, 0, 0, 0, ny)
+	if _, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "01:30", End: "01:45"}}, fallStart, fallEnd, ny); err == nil {
+		t.Fatal("expected ambiguous fall-back break without UTC offset to fail")
+	}
+	edt := -240
+	breaks, err := normalizeBreaks([]api.ScheduleReplanBreak{{Start: "01:30", End: "01:45", StartUTCOffsetMinutes: &edt, EndUTCOffsetMinutes: &edt}}, fallStart, fallEnd, ny)
+	if err != nil || len(breaks) != 1 {
+		t.Fatalf("expected disambiguated fall-back break to succeed, got len=%d err=%v", len(breaks), err)
+	}
+	empID, verID := uuid.New(), uuid.New()
+	fallRepl := api.ScheduleReplanReplacement{
+		Status: "work", Source: "manual", ShiftVersionID: &verID,
+		Intervals: []api.ScheduleReplanInterval{{
+			SortOrder: 0, Start: "22:00", End: "06:00", StartDayOffset: 0, EndDayOffset: 1,
+			Breaks: []api.ScheduleReplanBreak{{Start: "01:30", End: "01:45", StartUTCOffsetMinutes: &edt, EndUTCOffsetMinutes: &edt}},
+		}},
+	}
+	fallDoc, err := normalizeReplacement(fallRepl, "America/New_York", "2026-10-31", empID)
+	if err != nil {
+		t.Fatalf("normalize fall-back replacement: %v", err)
+	}
+	if canonicalStoredReplacementHash(fallDoc, "America/New_York", "2026-10-31", empID) != replacementHash(fallRepl, "America/New_York", "2026-10-31", empID) {
+		t.Fatal("fall-back disambiguated break replacement hash did not round-trip")
 	}
 }

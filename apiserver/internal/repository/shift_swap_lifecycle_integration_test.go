@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
+	"github.com/vkaylee/leeattend/apiserver/internal/domain/ids"
 )
 
 func TestIntegrationApprovedShiftSwapRollsBackOnOfficialSchedule(t *testing.T) {
@@ -280,5 +281,108 @@ func TestIntegrationOpposingOfficialSwapsSerializeWithoutLostUpdate(t *testing.T
 	}
 	if batchCount != 1 || currentCount != 2 {
 		t.Fatalf("opposing evidence batches=%d current_revisions=%d, want 1/2", batchCount, currentCount)
+	}
+}
+
+func TestIntegrationShiftSwapOfficialOnlyCreateAndWorkOffSwap(t *testing.T) {
+	pool, ctx, fixture := seedOfficialSwapFixture(t)
+	// Remove pre-seeded swap so we exercise CreateSwap purely against official revisions (no employee_shifts / shift_rosters rows exist).
+	if _, err := pool.Exec(ctx, `DELETE FROM shift_swap_requests WHERE id = $1`, fixture.swapID); err != nil {
+		t.Fatalf("delete preseeded swap: %v", err)
+	}
+	repo := ShiftSwapRepository{DB: pool}
+	created, err := repo.CreateSwap(ctx, fixture.actorID, api.CreateShiftSwapRequest{
+		RequesterID: fixture.employeeA,
+		TargetID:    fixture.employeeB,
+		SwapDate:    fixture.date,
+	})
+	if err != nil {
+		t.Fatalf("CreateSwap on official revisions without employee_shifts failed: %v", err)
+	}
+	if created.RequesterRevisionID == nil || *created.RequesterRevisionID != fixture.revisionA || created.TargetRevisionID == nil || *created.TargetRevisionID != fixture.revisionB {
+		t.Fatalf("expected pinned revisions (%s, %s), got (%v, %v)", fixture.revisionA, fixture.revisionB, created.RequesterRevisionID, created.TargetRevisionID)
+	}
+	if err := repo.ApproveSwap(ctx, created.ID, fixture.actorID, api.ShiftSwapApproved); err != nil {
+		t.Fatalf("ApproveSwap: %v", err)
+	}
+
+	// Unpublished date must fail with ErrScheduleNoCurrentRevision.
+	if _, err := repo.CreateSwap(ctx, fixture.actorID, api.CreateShiftSwapRequest{
+		RequesterID: fixture.employeeA, TargetID: fixture.employeeB, SwapDate: "2026-11-28",
+	}); !errors.Is(err, ErrScheduleNoCurrentRevision) {
+		t.Fatalf("unpublished swap err=%v, want ErrScheduleNoCurrentRevision", err)
+	}
+
+	// Swap work <-> explicit_off on a second date.
+	offDate := "2026-11-22"
+	batch2, revWork, revOff := uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO schedule_publication_batches (id, idempotency_key, request_hash, mode, status, requested_by, operation, response_snapshot, reason, timezone, range_start, range_end) VALUES ($1, $2, repeat('f', 64), 'rotating', 'published', $3, 'publish', '{}'::jsonb, 'work-off swap fixture', 'UTC', $4::date, $4::date)`, []any{batch2, batch2.String(), fixture.actorID, offDate}},
+		{`INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type, published_at) VALUES ($1, $2, $3, $4::date, 'UTC', 1, 'draft', $5, 'assignment_rule', '{}'::jsonb, 'test', 'work day', $6, 'human', NULL), ($7, $8, $3, $4::date, 'UTC', 1, 'draft', $5, 'assignment_rule', '{}'::jsonb, 'test', 'off day', $6, 'human', NULL)`, []any{revWork, fixture.employmentA, fixture.employerID, offDate, batch2, fixture.actorID, revOff, fixture.employmentB}},
+		{`INSERT INTO work_segments (employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, schedule_revision_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2::date, 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'assignment_rule', '{}'::jsonb, '{}'::jsonb, $3, $4, $5, TIMESTAMPTZ '2026-11-22 08:00:00+00', TIMESTAMPTZ '2026-11-22 17:00:00+00', '[]'::jsonb)`, []any{fixture.employmentA, offDate, fixture.templateA, revWork, fixture.versionA}},
+		{`UPDATE schedule_day_revisions SET state = 'published', published_at = CURRENT_TIMESTAMP WHERE id = $1`, []any{revWork}},
+		{`UPDATE schedule_day_revisions SET state = 'explicit_off', published_at = CURRENT_TIMESTAMP WHERE id = $1`, []any{revOff}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("work-off fixture failed: %v", err)
+		}
+	}
+	workOffSwap, err := repo.CreateSwap(ctx, fixture.actorID, api.CreateShiftSwapRequest{
+		RequesterID: fixture.employeeA, TargetID: fixture.employeeB, SwapDate: offDate,
+	})
+	if err != nil {
+		t.Fatalf("CreateSwap work<->explicit_off: %v", err)
+	}
+	if err := repo.ApproveSwap(ctx, workOffSwap.ID, fixture.actorID, api.ShiftSwapApproved); err != nil {
+		t.Fatalf("ApproveSwap work<->explicit_off: %v", err)
+	}
+	var stateA, stateB string
+	if err := pool.QueryRow(ctx, `SELECT state FROM schedule_day_revisions WHERE employment_id = $1 AND business_date = $2::date AND state IN ('published', 'explicit_off')`, fixture.employmentA, offDate).Scan(&stateA); err != nil {
+		t.Fatalf("read stateA: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT state FROM schedule_day_revisions WHERE employment_id = $1 AND business_date = $2::date AND state IN ('published', 'explicit_off')`, fixture.employmentB, offDate).Scan(&stateB); err != nil {
+		t.Fatalf("read stateB: %v", err)
+	}
+	if stateA != "explicit_off" || stateB != "published" {
+		t.Fatalf("swapped work<->off states = (%q, %q), want (explicit_off, published)", stateA, stateB)
+	}
+}
+
+func TestIntegrationShiftSwapConcurrentWithAttendanceCloseSerializesCleanly(t *testing.T) {
+	pool, ctx, fixture := seedOfficialSwapFixture(t)
+	if _, err := pool.Exec(ctx, `UPDATE employment_segments SET start_date = $1::date, end_date = $1::date WHERE id IN ($2, $3)`, fixture.date, fixture.employmentA, fixture.employmentB); err != nil {
+		t.Fatalf("bound employment dates to covered day: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO payroll_periods (id, employer_id, period_year, period_month, status, version) VALUES ($1, $2, 2026, 11, 'open', 1)`, uuid.New(), fixture.employerID); err != nil {
+		t.Fatalf("insert payroll period: %v", err)
+	}
+	raceCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	startGate := make(chan struct{})
+	var swapErr, closeErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-startGate
+		swapErr = (ShiftSwapRepository{DB: pool}).ApproveSwap(raceCtx, fixture.swapID, fixture.actorID, api.ShiftSwapApproved)
+	}()
+	go func() {
+		defer wg.Done()
+		<-startGate
+		_, closeErr = (AttendanceRepository{DB: pool}).CloseAttendancePeriod(raceCtx, fixture.employerID, 2026, 11, 1, "concurrent close", ids.UserID(fixture.actorID))
+	}()
+	close(startGate)
+	wg.Wait()
+
+	if closeErr != nil {
+		t.Fatalf("attendance close failed unexpectedly: %v", closeErr)
+	}
+	if swapErr != nil && !errors.Is(swapErr, api.ErrScheduleLockedPeriod) {
+		t.Fatalf("swap failed with unexpected error (must succeed before close or fail with locked period): %v", swapErr)
 	}
 }

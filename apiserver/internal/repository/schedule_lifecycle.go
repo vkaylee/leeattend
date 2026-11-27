@@ -28,7 +28,7 @@ var (
 )
 
 const (
-	lifecycleResolverVersion = "schedule-resolver-v1"
+	lifecycleResolverVersion = "schedule-resolver-v2"
 	previewTTL               = 15 * time.Minute
 )
 
@@ -390,7 +390,25 @@ func validateCommitReplanInput(employmentID uuid.UUID, businessDate, key string,
 }
 
 func validReplacementShape(value api.ScheduleReplanReplacement) bool {
-	return value.Status == "work" && value.ShiftVersionID != nil && value.Source != "" && len(value.Intervals) > 0
+	if strings.TrimSpace(value.Source) == "" {
+		return false
+	}
+	switch value.Status {
+	case "explicit_off":
+		return value.ShiftVersionID == nil && len(value.Intervals) == 0
+	case "work":
+		if len(value.Intervals) == 0 {
+			return false
+		}
+		for _, item := range value.Intervals {
+			if item.ShiftVersionID == nil && value.ShiftVersionID == nil {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 func isASCIIKey(value string) bool {
@@ -448,6 +466,7 @@ func dayIntervals(day map[string]any, timezone string, businessDate string) ([]n
 		StartAt               time.Time        `json:"start_at"`
 		EndAt                 time.Time        `json:"end_at"`
 		ShiftVersionID        string           `json:"shift_version_id"`
+		ShiftGroupKey         string           `json:"shift_group_key"`
 		Breaks                []map[string]any `json:"breaks"`
 		BreakPunchMode        string           `json:"break_punch_mode"`
 		StartDayOffset        int              `json:"start_day_offset"`
@@ -464,7 +483,7 @@ func dayIntervals(day map[string]any, timezone string, businessDate string) ([]n
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, normalizedInterval{SortOrder: item.SortOrder, StartLocal: item.Start, EndLocal: item.End, StartAt: item.StartAt, EndAt: item.EndAt, ShiftVersionID: versionID, Breaks: item.Breaks, BreakPunchMode: item.BreakPunchMode, StartDayOffset: item.StartDayOffset, EndDayOffset: item.EndDayOffset, StartUTCOffsetMinutes: item.StartUTCOffsetMinutes, EndUTCOffsetMinutes: item.EndUTCOffsetMinutes})
+		result = append(result, normalizedInterval{SortOrder: item.SortOrder, StartLocal: item.Start, EndLocal: item.End, StartAt: item.StartAt, EndAt: item.EndAt, ShiftVersionID: versionID, ShiftGroupKey: item.ShiftGroupKey, Breaks: item.Breaks, BreakPunchMode: item.BreakPunchMode, StartDayOffset: item.StartDayOffset, EndDayOffset: item.EndDayOffset, StartUTCOffsetMinutes: item.StartUTCOffsetMinutes, EndUTCOffsetMinutes: item.EndUTCOffsetMinutes})
 	}
 	if len(result) == 0 {
 		return nil, errors.New("schedule lifecycle preview has no work intervals")

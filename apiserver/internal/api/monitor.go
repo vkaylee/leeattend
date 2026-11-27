@@ -202,6 +202,7 @@ type MonitorTaskTypeReliability struct {
 }
 
 type MonitorOperationalSnapshot struct {
+	Outbox              MonitorOutboxTelemetry       `json:"outbox"`
 	PendingTasks        *uint64                      `json:"pending_tasks"`
 	PendingHigh         *uint64                      `json:"pending_high"`
 	PendingNormal       *uint64                      `json:"pending_normal"`
@@ -262,6 +263,30 @@ type ListDurableJobsParams struct {
 	Search   *string
 	Cursor   *string
 	Limit    int
+}
+
+type MonitorOutboxJobType struct {
+	TaskType   string `json:"task_type"`
+	Pending    uint64 `json:"pending"`
+	Processing uint64 `json:"processing"`
+	Failed     uint64 `json:"failed"`
+	DeadLetter uint64 `json:"dead_letter"`
+	Completed  uint64 `json:"completed"`
+}
+
+// MonitorOutboxTelemetry summarizes PostgreSQL outbox_jobs backlog and dead-letter health.
+type MonitorOutboxTelemetry struct {
+	Status              string                 `json:"status"`
+	Source              string                 `json:"source"`
+	ErrorCode           *string                `json:"error_code"`
+	Truncated           bool                   `json:"truncated"`
+	TaskTypeReliability []MonitorOutboxJobType `json:"task_types"`
+	OldestQueuedJob     *MonitorOldestJob      `json:"oldest_queued_job"`
+}
+
+// MonitorOutboxRepository optionally provides durable outbox queue telemetry.
+type MonitorOutboxRepository interface {
+	GetOutboxTelemetry(ctx context.Context) (MonitorOutboxTelemetry, error)
 }
 
 // MonitorJobRepository reads durable job state and trace correlations.
@@ -618,21 +643,38 @@ func defaultMonitorThresholds() MonitorOperationalThresholds {
 	}
 }
 
-func buildMonitorQuality(redisStatus string) MonitorQuality {
+func buildMonitorQuality(redisStatus string, outboxMeasured bool) MonitorQuality {
+	unknownFields := make([]string, 0, 4)
+	if !outboxMeasured {
+		unknownFields = append(unknownFields, "dependencies.outbox_sweeper")
+	}
+	unknownFields = append(unknownFields, "dependencies.cpu", "dependencies.memory", "dependencies.disk")
 	return MonitorQuality{
 		DataQuality:      "partial",
 		Freshness:        "fresh",
 		SnapshotSequence: uuid.NewString(),
-		UnknownFields: []string{
-			"dependencies.outbox_sweeper",
-			"dependencies.cpu",
-			"dependencies.memory",
-			"dependencies.disk",
-		},
+		UnknownFields:    unknownFields,
 		Redis:            MonitorSourceHealth{Status: redisStatus},
 		DurableDB:        MonitorSourceHealth{Status: "available"},
 		WorkerHeartbeats: MonitorSourceHealth{Status: "available"},
 	}
+}
+
+func (h *MonitorHandler) fetchOutboxTelemetry(ctx context.Context) MonitorOutboxTelemetry {
+	unavailable := MonitorOutboxTelemetry{Status: "unavailable", Source: "postgres.outbox_jobs", TaskTypeReliability: []MonitorOutboxJobType{}}
+	outboxRepo, ok := h.Repo.(MonitorOutboxRepository)
+	if !ok {
+		return unavailable
+	}
+	telemetry, err := outboxRepo.GetOutboxTelemetry(ctx)
+	if err != nil {
+		code := "OUTBOX_TELEMETRY_UNAVAILABLE"
+		unavailable.ErrorCode = &code
+		return unavailable
+	}
+	telemetry.Status = "available"
+	telemetry.Source = "postgres.outbox_jobs"
+	return telemetry
 }
 
 func (h *MonitorHandler) fetchDurableJobsSection(ctx context.Context, params ListDurableJobsParams) MonitorDurableJobsSection {
@@ -667,13 +709,16 @@ func (h *MonitorHandler) buildOperationalSnapshot(ctx context.Context) (MonitorO
 	pendingTasks := pendingHigh + pendingNormal + pendingLow
 
 	durableJobs := h.fetchDurableJobsSection(ctx, ListDurableJobsParams{Limit: 10})
+	outboxTelemetry := h.fetchOutboxTelemetry(ctx)
 	window := MonitorMetricWindow{Start: observedAt.Add(-5 * time.Minute), End: observedAt, DurationSeconds: 300}
 	redisStatus := "unavailable"
 	if redisData.available {
 		redisStatus = "available"
 	}
+	dependencies := buildMonitorDependencies(redisData.available, redisStatus, observedAt)
 
 	return MonitorOperationalSnapshot{
+		Outbox:             outboxTelemetry,
 		PendingTasks:       &pendingTasks,
 		PendingHigh:        &pendingHigh,
 		PendingNormal:      &pendingNormal,
@@ -692,8 +737,8 @@ func (h *MonitorHandler) buildOperationalSnapshot(ctx context.Context) (MonitorO
 		QueueHealth:        buildMonitorQueueHealth(pendingHigh, pendingNormal, pendingLow, pendingTasks, window, observedAt),
 		Reliability:        buildMonitorReliability(completedToday, failedToday, window, observedAt),
 		Thresholds:         defaultMonitorThresholds(),
-		Dependencies:       buildMonitorDependencies(redisData.available, redisStatus, observedAt),
-		Quality:            buildMonitorQuality(redisStatus),
+		Dependencies:       dependencies,
+		Quality:            buildMonitorQuality(redisStatus, false),
 	}, nil
 }
 

@@ -581,3 +581,75 @@ func (r MonitorRepository) ListAuditLogs(ctx context.Context, limit, offset int,
 
 	return logs, total, nil
 }
+
+func (r MonitorRepository) GetOutboxTelemetry(ctx context.Context) (api.MonitorOutboxTelemetry, error) {
+	db := r.DB
+	if db == nil {
+		db = r.SystemDB
+	}
+	result := api.MonitorOutboxTelemetry{TaskTypeReliability: make([]api.MonitorOutboxJobType, 0)}
+	if db == nil {
+		return result, errors.New("outbox database unavailable")
+	}
+
+	rows, err := db.Query(ctx, `
+		SELECT job_type,
+		       COUNT(*) FILTER (WHERE status = 'pending')::bigint,
+		       COUNT(*) FILTER (WHERE status = 'processing')::bigint,
+		       COUNT(*) FILTER (WHERE status = 'failed')::bigint,
+		       COUNT(*) FILTER (WHERE status = 'dead_letter')::bigint,
+		       COUNT(*) FILTER (WHERE status = 'completed')::bigint
+		FROM outbox_jobs
+		GROUP BY job_type
+		ORDER BY job_type ASC
+		LIMIT 101
+	`)
+	if err != nil {
+		return api.MonitorOutboxTelemetry{}, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var jobType string
+		var queued, processing, failed, deadLetter, completed int64
+		if err := rows.Scan(&jobType, &queued, &processing, &failed, &deadLetter, &completed); err != nil {
+			return api.MonitorOutboxTelemetry{}, err
+		}
+		// ponytail: 100 types per snapshot; add pagination if operators need all types.
+		if len(result.TaskTypeReliability) == 100 {
+			result.Truncated = true
+			break
+		}
+		result.TaskTypeReliability = append(result.TaskTypeReliability, api.MonitorOutboxJobType{
+			TaskType: jobType, Pending: uint64(queued), Processing: uint64(processing),
+			Failed: uint64(failed), DeadLetter: uint64(deadLetter), Completed: uint64(completed),
+		})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return api.MonitorOutboxTelemetry{}, err
+	}
+
+	var oldestQueuedID uuid.UUID
+	var oldestQueuedType string
+	var oldestQueuedAt time.Time
+	err = db.QueryRow(ctx, `
+		SELECT id, job_type, created_at
+		FROM outbox_jobs
+		WHERE status = 'pending'
+		ORDER BY created_at ASC, id ASC
+		LIMIT 1
+	`).Scan(&oldestQueuedID, &oldestQueuedType, &oldestQueuedAt)
+	if err == nil {
+		t := oldestQueuedAt.UTC()
+		result.OldestQueuedJob = &api.MonitorOldestJob{
+			JobID:    oldestQueuedID,
+			TaskType: oldestQueuedType,
+			QueuedAt: &t,
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return api.MonitorOutboxTelemetry{}, err
+	}
+
+	return result, nil
+}

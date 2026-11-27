@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
-	"strings"
-	"time"
 )
 
 func buildPreviewDays(resolution scheduleResolution, requestTimezone string, capacity int) ([]map[string]any, error) {
@@ -96,6 +98,9 @@ func (r ScheduleRepository) createPreviewTx(ctx context.Context, tx pgx.Tx, acto
 	}
 	data, err := buildPreviewDays(resolution, request.Timezone, len(request.EmploymentIDs)*daysInRange(startDate, endDate))
 	if err != nil {
+		return api.SchedulePreviewResponse{}, err
+	}
+	if err := markCrossScheduleOverlaps(ctx, tx, resolution, data, startDate, endDate); err != nil {
 		return api.SchedulePreviewResponse{}, err
 	}
 	return persistPreviewSnapshot(ctx, tx, actorID, request, data)
@@ -281,16 +286,16 @@ func previewHashInput(actorID uuid.UUID, request api.SchedulePreviewRequest) lif
 	return lifecycleRequestHashInput{Operation: "publish", ActorID: actorID.String(), EmploymentIDs: uuidStrings(request.EmploymentIDs), StartDate: request.StartDate, EndDate: request.EndDate, Timezone: request.Timezone, Mode: request.Mode, ApprovalInstanceID: stringPtr(approval), ExpectedRevisions: expectedRevisionList(request.ExpectedRevisions), Reason: strings.TrimSpace(request.Reason), Retroactive: request.Retroactive}
 }
 
-func resolvePreviewShiftVersion(day resolvedScheduleDay, shifts map[uuid.UUID]shiftTemplateInfo) (shiftVersionInfo, bool, bool) {
-	if len(day.pinnedShiftVersionIDs) == 1 && day.pinnedShiftVersionIDs[0] != nil {
-		for _, candidate := range shifts[*day.shiftIDs[0]].versions {
-			if candidate.id == *day.pinnedShiftVersionIDs[0] {
+func resolvePreviewShiftVersionAt(day resolvedScheduleDay, shifts map[uuid.UUID]shiftTemplateInfo, idx int) (shiftVersionInfo, bool, bool) {
+	if idx < len(day.pinnedShiftVersionIDs) && day.pinnedShiftVersionIDs[idx] != nil {
+		for _, candidate := range shifts[*day.shiftIDs[idx]].versions {
+			if candidate.id == *day.pinnedShiftVersionIDs[idx] {
 				return candidate, true, false
 			}
 		}
 		return shiftVersionInfo{}, false, false
 	}
-	return selectEffectiveShiftVersion(shifts, *day.shiftIDs[0], parseScheduleDate(day.date))
+	return selectEffectiveShiftVersion(shifts, *day.shiftIDs[idx], parseScheduleDate(day.date))
 }
 
 func isEmptyShiftSelection(shiftIDs []*uuid.UUID) bool {
@@ -301,36 +306,259 @@ func isExplicitOffSource(source string) bool {
 	return source == "roster" || source == "pattern"
 }
 
+func sanitizedOrgContext(ctx resolvedOrgContext) map[string]any {
+	out := make(map[string]any, 3)
+	if ctx.employerID != nil {
+		out["employer_id"] = ctx.employerID.String()
+	}
+	if ctx.locationID != nil {
+		out["location_id"] = ctx.locationID.String()
+	}
+	if ctx.departmentID != nil {
+		out["department_id"] = ctx.departmentID.String()
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func previewShiftGroupKey(employmentID uuid.UUID, businessDate string, shiftIdx, totalShifts int) string {
+	base := businessDate
+	if employmentID != uuid.Nil {
+		base = fmt.Sprintf("%s:%s", employmentID, businessDate)
+	}
+	if totalShifts <= 1 {
+		return base
+	}
+	return fmt.Sprintf("%s:%d", base, shiftIdx)
+}
+
+func hasIntervalOverlap(intervals []map[string]any) bool {
+	for i := 0; i < len(intervals); i++ {
+		aStart, okA1 := intervals[i]["start_at"].(time.Time)
+		aEnd, okA2 := intervals[i]["end_at"].(time.Time)
+		if !okA1 || !okA2 {
+			continue
+		}
+		for j := i + 1; j < len(intervals); j++ {
+			bStart, okB1 := intervals[j]["start_at"].(time.Time)
+			bEnd, okB2 := intervals[j]["end_at"].(time.Time)
+			if !okB1 || !okB2 {
+				continue
+			}
+			if aStart.Before(bEnd) && bStart.Before(aEnd) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func sanitizedPreviewDay(day resolvedScheduleDay, shifts map[uuid.UUID]shiftTemplateInfo) (map[string]any, error) {
-	result := map[string]any{"business_date": day.date, "status": "missing", "source": day.source, "timezone": day.timezone, "shift_version_id": nil, "intervals": []any{}, "trace": sanitizedTrace(day.traces), "warnings": []string{}}
-	if day.source == "conflict" {
+	result := map[string]any{
+		"business_date":     day.date,
+		"status":            "missing",
+		"source":            day.source,
+		"timezone":          day.timezone,
+		"shift_version_id":  nil,
+		"shift_version_ids": []string{},
+		"intervals":         []any{},
+		"trace":             sanitizedTrace(day.traces),
+		"warnings":          []string{},
+	}
+	if day.ruleID != nil {
+		result["rule_id"] = day.ruleID.String()
+	}
+	if day.ruleVersionID != nil {
+		result["rule_version_id"] = day.ruleVersionID.String()
+	}
+	if day.patternID != nil {
+		result["pattern_id"] = day.patternID.String()
+	}
+	if day.rosterID != nil {
+		result["roster_id"] = day.rosterID.String()
+	}
+	if orgCtx := sanitizedOrgContext(day.orgContext); orgCtx != nil {
+		result["org_context"] = orgCtx
+	}
+	if day.outcome == "conflict" || day.source == "conflict" {
 		result["status"], result["warnings"] = "conflict", []string{"resolver_conflict"}
 		return result, nil
 	}
-	if isEmptyShiftSelection(day.shiftIDs) {
-		if isExplicitOffSource(day.source) {
+	if day.outcome == "explicit_off" {
+		result["status"] = "explicit_off"
+		return result, nil
+	}
+	if day.outcome == "missing" || isEmptyShiftSelection(day.shiftIDs) {
+		if day.outcome == "" && isExplicitOffSource(day.source) {
 			result["status"] = "explicit_off"
 		}
 		return result, nil
 	}
-	if len(day.shiftIDs) != 1 || day.shiftIDs[0] == nil {
-		result["status"], result["warnings"] = "conflict", []string{"multiple_selected_shifts"}
+	allIntervals := make([]map[string]any, 0, len(day.shiftIDs))
+	versionIDs := make([]string, 0, len(day.shiftIDs))
+	nextSortOrder := 0
+	for shiftIdx, tplID := range day.shiftIDs {
+		if tplID == nil {
+			result["status"], result["warnings"] = "conflict", []string{"invalid_shift_selection"}
+			return result, nil
+		}
+		version, selected, conflict := resolvePreviewShiftVersionAt(day, shifts, shiftIdx)
+		if conflict {
+			result["status"], result["warnings"] = "conflict", []string{"overlapping_shift_versions"}
+			return result, nil
+		}
+		if !selected || len(version.intervals) == 0 {
+			return nil, ErrScheduleResolverUnavailable
+		}
+		groupKey := previewShiftGroupKey(day.employmentID, day.date, shiftIdx, len(day.shiftIDs))
+		intervals, err := previewIntervalsForShift(version, day.date, day.timezone, groupKey, nextSortOrder)
+		if err != nil {
+			return nil, err
+		}
+		nextSortOrder += len(intervals)
+		allIntervals = append(allIntervals, intervals...)
+		versionIDs = append(versionIDs, version.id.String())
+	}
+	if hasIntervalOverlap(allIntervals) {
+		result["status"], result["warnings"] = "conflict", []string{"overlapping_shift_intervals"}
 		return result, nil
 	}
-	version, selected, conflict := resolvePreviewShiftVersion(day, shifts)
-	if conflict {
-		result["status"], result["warnings"] = "conflict", []string{"overlapping_shift_versions"}
-		return result, nil
-	}
-	if !selected || len(version.intervals) == 0 {
-		return nil, ErrScheduleResolverUnavailable
-	}
-	intervals, err := previewIntervals(version, day.date, day.timezone)
-	if err != nil {
-		return nil, err
-	}
-	result["status"], result["shift_version_id"], result["intervals"] = "work", version.id.String(), intervals
+	result["status"] = "work"
+	result["shift_version_id"] = versionIDs[0]
+	result["shift_version_ids"] = versionIDs
+	result["intervals"] = allIntervals
 	return result, nil
+}
+
+type previewWindowInterval struct {
+	dayIndex     int
+	employeeID   uuid.UUID
+	employmentID uuid.UUID
+	businessDate string
+	startAt      time.Time
+	endAt        time.Time
+}
+
+func markPreviewDayConflict(day map[string]any, warning string) {
+	day["status"] = "conflict"
+	day["shift_version_id"] = nil
+	day["shift_version_ids"] = []string{}
+	day["intervals"] = []any{}
+	warnings, _ := day["warnings"].([]string)
+	for _, existing := range warnings {
+		if existing == warning {
+			day["warnings"] = warnings
+			return
+		}
+	}
+	day["warnings"] = append(warnings, warning)
+}
+
+func markCrossScheduleOverlaps(ctx context.Context, tx DBTX, resolution scheduleResolution, data []map[string]any, startDate, endDate time.Time) error {
+	empToPerson := make(map[uuid.UUID]uuid.UUID, len(resolution.employees))
+	personIDSet := make(map[uuid.UUID]struct{}, len(resolution.employees))
+	for _, employee := range resolution.employees {
+		empToPerson[employee.employmentID] = employee.employeeID
+		personIDSet[employee.employeeID] = struct{}{}
+	}
+	if len(personIDSet) == 0 {
+		return nil
+	}
+
+	candidates := make([]previewWindowInterval, 0, len(data))
+	for idx, day := range data {
+		if status, _ := day["status"].(string); status != "work" {
+			continue
+		}
+		empID, err := uuidFromMap(day, "employment_id")
+		if err != nil {
+			continue
+		}
+		personID, ok := empToPerson[empID]
+		if !ok {
+			continue
+		}
+		businessDate, _ := day["business_date"].(string)
+		intervals, _ := day["intervals"].([]map[string]any)
+		for _, iv := range intervals {
+			startAt, ok1 := iv["start_at"].(time.Time)
+			endAt, ok2 := iv["end_at"].(time.Time)
+			if !ok1 || !ok2 {
+				continue
+			}
+			candidates = append(candidates, previewWindowInterval{
+				dayIndex: idx, employeeID: personID, employmentID: empID,
+				businessDate: businessDate, startAt: startAt, endAt: endAt,
+			})
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	conflictDays := make(map[int]struct{})
+	for i := 0; i < len(candidates); i++ {
+		for j := i + 1; j < len(candidates); j++ {
+			a, b := candidates[i], candidates[j]
+			if a.employeeID != b.employeeID {
+				continue
+			}
+			if a.employmentID == b.employmentID && a.businessDate == b.businessDate {
+				continue
+			}
+			if a.startAt.Before(b.endAt) && b.startAt.Before(a.endAt) {
+				conflictDays[a.dayIndex] = struct{}{}
+				conflictDays[b.dayIndex] = struct{}{}
+			}
+		}
+	}
+
+	personIDs := make([]uuid.UUID, 0, len(personIDSet))
+	for id := range personIDSet {
+		personIDs = append(personIDs, id)
+	}
+	winStart := startDate.AddDate(0, 0, -1).Format("2006-01-02")
+	winEnd := endDate.AddDate(0, 0, 1).Format("2006-01-02")
+	rows, err := tx.Query(ctx, `
+		SELECT em.employee_id, ws.employment_id, r.business_date::text, ws.scheduled_start_at, ws.scheduled_end_at
+		FROM work_segments ws
+		JOIN schedule_day_revisions r ON r.id = ws.schedule_revision_id AND r.state = 'published'
+		JOIN employment_segments em ON em.id = ws.employment_id
+		WHERE em.employee_id = ANY($1)
+		  AND r.business_date BETWEEN $2::date AND $3::date`, personIDs, winStart, winEnd)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var personID, empID uuid.UUID
+		var businessDate string
+		var startAt, endAt time.Time
+		if err := rows.Scan(&personID, &empID, &businessDate, &startAt, &endAt); err != nil {
+			return err
+		}
+		for _, c := range candidates {
+			if c.employeeID != personID {
+				continue
+			}
+			if c.employmentID == empID && c.businessDate == businessDate {
+				continue
+			}
+			if c.startAt.Before(endAt) && startAt.Before(c.endAt) {
+				conflictDays[c.dayIndex] = struct{}{}
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for idx := range conflictDays {
+		markPreviewDayConflict(data[idx], "overlapping_employee_schedule")
+	}
+	return nil
 }
 
 func sanitizedTrace(traces []api.ScheduleTrace) []map[string]any {
@@ -340,12 +568,15 @@ func sanitizedTrace(traces []api.ScheduleTrace) []map[string]any {
 		if trace.RuleID != nil {
 			item["rule_id"] = trace.RuleID.String()
 		}
-		if trace.Status == "applied" {
+		switch trace.Status {
+		case "applied":
 			item["reason"] = "selected by resolver precedence"
-		} else if trace.Status == "overridden" {
+		case "overridden":
 			item["reason"] = "overridden by resolver precedence"
-		} else if trace.Status == "conflict" {
+		case "conflict":
 			item["reason"] = "same-precedence resolver conflict"
+		case "no_match":
+			item["reason"] = "matched scope with no schedule detail for business date"
 		}
 		result = append(result, item)
 	}
@@ -396,7 +627,7 @@ func parseIntervalClockBounds(interval shiftIntervalInfo, year int, month time.M
 	return start, end, startAt, endAt, nil
 }
 
-func buildPreviewInterval(interval shiftIntervalInfo, versionID uuid.UUID, year int, month time.Month, day int, loc *time.Location) (map[string]any, error) {
+func buildPreviewInterval(interval shiftIntervalInfo, versionID uuid.UUID, sortOrder int, shiftGroupKey string, year int, month time.Month, day int, loc *time.Location) (map[string]any, error) {
 	start, end, startAt, endAt, err := parseIntervalClockBounds(interval, year, month, day, loc)
 	if err != nil {
 		return nil, err
@@ -404,42 +635,50 @@ func buildPreviewInterval(interval shiftIntervalInfo, versionID uuid.UUID, year 
 	if !endAt.After(startAt) {
 		return nil, errors.New("schedule interval ends before it starts")
 	}
-	breaks, err := buildPreviewIntervalBreaks(interval, startAt, loc)
+	breaks, err := buildPreviewIntervalBreaks(interval, startAt, endAt, loc)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"sort_order": interval.sortOrder, "start": start.Format("15:04:05"), "end": end.Format("15:04:05"),
+	out := map[string]any{
+		"sort_order": sortOrder, "start": start.Format("15:04:05"), "end": end.Format("15:04:05"),
 		"start_day_offset": interval.startDayOffset, "end_day_offset": interval.endDayOffset,
 		"start_utc_offset_minutes": interval.startUTCOffsetMinutes, "end_utc_offset_minutes": interval.endUTCOffsetMinutes,
 		"start_at": startAt, "end_at": endAt, "shift_version_id": versionID.String(),
 		"breaks": breaks, "break_punch_mode": valueOrDefault(interval.breakPunchMode, "none"),
-	}, nil
+	}
+	if shiftGroupKey != "" {
+		out["shift_group_key"] = shiftGroupKey
+	}
+	return out, nil
 }
 
-func buildPreviewIntervalBreaks(interval shiftIntervalInfo, startAt time.Time, loc *time.Location) ([]map[string]any, error) {
+func buildPreviewIntervalBreaks(interval shiftIntervalInfo, startAt, endAt time.Time, loc *time.Location) ([]map[string]any, error) {
 	if interval.breakStart == nil && interval.breakEnd == nil {
 		return make([]map[string]any, 0), nil
 	}
 	if interval.breakStart == nil || interval.breakEnd == nil {
 		return nil, ErrScheduleResolverUnavailable
 	}
-	return normalizeBreaks([]api.ScheduleReplanBreak{{Start: *interval.breakStart, End: *interval.breakEnd, BreakPunchMode: valueOrDefault(interval.breakPunchMode, "none")}}, startAt, loc)
+	return normalizeBreaks([]api.ScheduleReplanBreak{{Start: *interval.breakStart, End: *interval.breakEnd, BreakPunchMode: valueOrDefault(interval.breakPunchMode, "none")}}, startAt, endAt, loc)
 }
 
-func previewIntervals(version shiftVersionInfo, businessDate, timezone string) ([]map[string]any, error) {
+func previewIntervalsForShift(version shiftVersionInfo, businessDate, timezone, shiftGroupKey string, sortOffset int) ([]map[string]any, error) {
 	loc, err := time.LoadLocation(timezone)
 	if err != nil {
 		return nil, err
 	}
 	year, month, day := parseDateParts(businessDate)
 	result := make([]map[string]any, 0, len(version.intervals))
-	for _, interval := range version.intervals {
-		item, err := buildPreviewInterval(interval, version.id, year, month, day, loc)
+	for idx, interval := range version.intervals {
+		item, err := buildPreviewInterval(interval, version.id, sortOffset+idx, shiftGroupKey, year, month, day, loc)
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, item)
 	}
 	return result, nil
+}
+
+func previewIntervals(version shiftVersionInfo, businessDate, timezone string) ([]map[string]any, error) {
+	return previewIntervalsForShift(version, businessDate, timezone, "", 0)
 }

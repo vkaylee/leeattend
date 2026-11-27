@@ -1,10 +1,7 @@
 import type {
-  BulkCreateWorkSegmentsRequest,
   CreateShiftIntervalRequest,
-  CreateWorkSegmentRequest,
   ShiftDefaultInterval,
   UpdateShiftIntervalRequest,
-  UpdateWorkSegmentRequest,
   WorkSegment,
 } from "./types";
 
@@ -40,15 +37,6 @@ export async function fetchWorkSegments(
   return resData.segments;
 }
 
-export async function createWorkSegment(
-  body: CreateWorkSegmentRequest
-): Promise<WorkSegment> {
-  const { data: resData } = await client.POST<WorkSegment>("/api/v1/work-segments", {
-    body,
-  });
-  return resData;
-}
-
 export async function getWorkSegment(
   segmentId: string
 ): Promise<WorkSegment> {
@@ -56,52 +44,6 @@ export async function getWorkSegment(
     "/api/v1/work-segments/{segment_id}",
     { params: { path: { segment_id: segmentId } } },
   );
-  return resData;
-}
-
-export async function updateWorkSegment(
-  segmentId: string,
-  body: UpdateWorkSegmentRequest
-): Promise<WorkSegment> {
-  const { data: resData } = await client.PUT<WorkSegment>(
-    "/api/v1/work-segments/{segment_id}",
-    {
-      params: { path: { segment_id: segmentId } },
-      body,
-    },
-  );
-  return resData;
-}
-
-export async function deleteWorkSegment(
-  segmentId: string
-): Promise<void> {
-  await client.DELETE("/api/v1/work-segments/{segment_id}", {
-    params: { path: { segment_id: segmentId } },
-  });
-}
-
-export async function bulkCreateWorkSegments(
-  body: BulkCreateWorkSegmentsRequest
-): Promise<WorkSegment[]> {
-  const { data: resData } = await client.POST<WorkSegment[]>("/api/v1/work-segments/bulk", {
-    body,
-  });
-  return resData;
-}
-
-export async function scheduleWorkSegments(
-  params: { start_date: string; end_date: string; employment_ids?: string[] }
-): Promise<{ scheduled: number; skipped: number }> {
-  const queryParams: Record<string, unknown> = {
-    ...params,
-    employment_ids: params.employment_ids && params.employment_ids.length > 0 ? params.employment_ids.join(",") : undefined,
-  };
-  const { data: resData } = await client.GET<{ scheduled: number; skipped: number }>("/api/v1/work-segments/schedule", {
-    params: {
-      query: queryParams,
-    },
-  });
   return resData;
 }
 

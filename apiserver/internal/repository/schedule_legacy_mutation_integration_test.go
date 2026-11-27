@@ -26,7 +26,7 @@ type legacyMutationGuardFixture struct {
 	officialDate        string
 }
 
-func TestIntegrationLegacyScheduleMutationGuardsRejectAllEightSources(t *testing.T) {
+func TestIntegrationScheduleMutationGuardsRejectOfficialSourceChanges(t *testing.T) {
 	pool, ctx := requireIntegrationDatabase(t)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -48,20 +48,6 @@ func TestIntegrationLegacyScheduleMutationGuardsRejectAllEightSources(t *testing
 			},
 		},
 		{
-			name: "employee_shifts",
-			stmt: `INSERT INTO employee_shifts (id, employment_id, template_id, start_date, end_date) VALUES ($1, $2, $3, $4::date, $4::date)`,
-			args: func() []any {
-				return []any{uuid.New(), fixture.activeEmployment, fixture.activeTemplate, fixture.officialDate}
-			},
-		},
-		{
-			name: "employee_working_patterns",
-			stmt: `INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date) VALUES ($1, $2, $3, $4::date, $4::date, $4::date)`,
-			args: func() []any {
-				return []any{uuid.New(), fixture.activeEmployment, fixture.activePattern, fixture.officialDate}
-			},
-		},
-		{
 			name: "working_pattern_details",
 			stmt: `INSERT INTO working_pattern_details (id, pattern_id, schedule_day, template_id) VALUES ($1, $2, 6, $3)`,
 			args: func() []any {
@@ -79,11 +65,6 @@ func TestIntegrationLegacyScheduleMutationGuardsRejectAllEightSources(t *testing
 			name: "shift_templates",
 			stmt: `UPDATE shift_templates SET name = 'blocked template' WHERE id = $1`,
 			args: func() []any { return []any{fixture.activeTemplate} },
-		},
-		{
-			name: "working_pattern_assignment_rules",
-			stmt: `INSERT INTO working_pattern_assignment_rules (id, pattern_id, name, priority, conditions) VALUES ($1, $2, 'blocked rule', 1, '{}'::jsonb)`,
-			args: func() []any { return []any{uuid.New(), fixture.activePattern} },
 		},
 		{
 			name: "working_patterns",
@@ -109,12 +90,6 @@ func TestIntegrationLegacyScheduleMutationGuardAllowsInactiveAndUnrelatedScopes(
 
 	fixture := createLegacyMutationGuardFixture(t, ctx, tx)
 
-	t.Run("inactive employer assignment rule", func(t *testing.T) {
-		assertLegacyMutationAllowed(t, ctx, tx,
-			`INSERT INTO working_pattern_assignment_rules (id, pattern_id, name, priority, conditions) VALUES ($1, $2, 'inactive rule', 1, '{}'::jsonb)`,
-			uuid.New(), fixture.inactivePattern,
-		)
-	})
 	t.Run("unrelated employment roster", func(t *testing.T) {
 		assertLegacyMutationAllowed(t, ctx, tx,
 			`INSERT INTO shift_rosters (id, employment_id, template_id, date, status, notes) VALUES ($1, $2, $3, $4::date, 'confirmed', 'unrelated scope')`,
@@ -196,19 +171,21 @@ func createLegacyMutationGuardFixture(t *testing.T, ctx context.Context, tx dbtx
 	execFixture(`INSERT INTO shift_templates (id, name, current_version_id) VALUES ($1, 'active template', NULL)`, fixture.activeTemplate)
 	execFixture(`INSERT INTO shift_versions (id, template_id, version_number, name, employer_id, effective_from, change_type, created_by) VALUES ($1, $2, 1, 'active version', $3, DATE '2026-01-01', 'create', $4)`, fixture.activeVersion, fixture.activeTemplate, activeEmployer, fixture.actorID)
 	execFixture(`UPDATE shift_templates SET current_version_id = $2 WHERE id = $1`, fixture.activeTemplate, fixture.activeVersion)
-	execFixture(`INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date) VALUES ($1, $2, $3, DATE '2026-01-01', NULL, DATE '2026-01-01')`, uuid.New(), fixture.activeEmployment, fixture.activePattern)
-	execFixture(`INSERT INTO employee_working_patterns (id, employment_id, pattern_id, start_date, end_date, anchor_date) VALUES ($1, $2, $3, DATE '2026-01-01', NULL, DATE '2026-01-01')`, uuid.New(), fixture.inactiveEmployment, inactivePattern)
+	activeRule, inactiveRule := uuid.New(), uuid.New()
+	execFixture(`INSERT INTO schedule_assignment_rules (id, name, scope_tier) VALUES ($1, 'active pattern rule', 'personal'), ($2, 'inactive pattern rule', 'personal')`, activeRule, inactiveRule)
+	activeRuleVersion := uuid.New()
+	execFixture(`INSERT INTO schedule_assignment_rule_versions (id, rule_id, version_number, effective_from, selector_type, employment_id, action_type, pattern_id) VALUES ($1, $2, 1, DATE '2026-01-01', 'employment', $3, 'pattern', $4), ($5, $6, 1, DATE '2026-01-01', 'employment', $7, 'pattern', $8)`, activeRuleVersion, activeRule, fixture.activeEmployment, fixture.activePattern, uuid.New(), inactiveRule, fixture.inactiveEmployment, inactivePattern)
 
 	insertPublicationBatch := func(id uuid.UUID) {
 		execFixture(`INSERT INTO schedule_publication_batches (id, idempotency_key, request_hash, mode, status, requested_by, operation, response_snapshot, reason, timezone, range_start, range_end) VALUES ($1, $2, repeat('a', 64), 'rotating', 'published', $3, 'publish', '{}'::jsonb, 'integration fixture', 'UTC', $4::date, $4::date)`, id, id.String(), fixture.actorID, fixture.officialDate)
 	}
 	insertPublicationBatch(batchID)
 	insertPublicationBatch(inactiveBatchID)
-	insertRevision := func(id, employment, employer, batch uuid.UUID) {
-		execFixture(`INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type) VALUES ($1, $2, $3, $4::date, 'UTC', 1, 'draft', $5, 'manual', '{}'::jsonb, 'integration-test', 'integration fixture', $6, 'human')`, id, employment, employer, fixture.officialDate, batch, fixture.actorID)
+	insertRevision := func(id, employment, employer, batch uuid.UUID, ruleVersion *uuid.UUID) {
+		execFixture(`INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type, rule_version_id) VALUES ($1, $2, $3, $4::date, 'UTC', 1, 'draft', $5, 'manual', '{}'::jsonb, 'integration-test', 'integration fixture', $6, 'human', $7)`, id, employment, employer, fixture.officialDate, batch, fixture.actorID, ruleVersion)
 	}
-	insertRevision(activeRevision, fixture.activeEmployment, activeEmployer, batchID)
-	insertRevision(inactiveRevision, fixture.inactiveEmployment, inactiveEmployer, inactiveBatchID)
+	insertRevision(activeRevision, fixture.activeEmployment, activeEmployer, batchID, &activeRuleVersion)
+	insertRevision(inactiveRevision, fixture.inactiveEmployment, inactiveEmployer, inactiveBatchID, nil)
 	execFixture(`INSERT INTO work_segments (employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, schedule_revision_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2::date, 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $3, $4, $5, TIMESTAMPTZ '2026-11-20 08:00:00+00', TIMESTAMPTZ '2026-11-20 17:00:00+00', '[]'::jsonb)`, fixture.activeEmployment, fixture.officialDate, fixture.activeTemplate, activeRevision, fixture.activeVersion)
 	execFixture(`UPDATE schedule_day_revisions SET state = 'published', published_at = TIMESTAMPTZ '2026-11-19 12:00:00+00' WHERE id IN ($1, $2)`, activeRevision, inactiveRevision)
 	return fixture

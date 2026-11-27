@@ -55,20 +55,20 @@ func (r ScheduleRepository) RunScheduleShadowComparison(ctx context.Context, emp
 		return ScheduleShadowRunResult{}, err
 	}
 	start, end := startDate.Format("2006-01-02"), endDate.Format("2006-01-02")
-	employmentIDs, err := loadShadowEmploymentIDs(ctx, db, employerID, start, end)
+	employments, err := loadShadowEmployments(ctx, db, employerID, start, end)
 	if err != nil {
 		return ScheduleShadowRunResult{}, err
 	}
-	if len(employmentIDs) == 0 {
+	if len(employments) == 0 {
 		return ScheduleShadowRunResult{}, nil
 	}
 	result := ScheduleShadowRunResult{}
-	for offset := 0; offset < len(employmentIDs); offset += scheduleShadowEmploymentBatchSize {
+	for offset := 0; offset < len(employments); offset += scheduleShadowEmploymentBatchSize {
 		endOffset := offset + scheduleShadowEmploymentBatchSize
-		if endOffset > len(employmentIDs) {
-			endOffset = len(employmentIDs)
+		if endOffset > len(employments) {
+			endOffset = len(employments)
 		}
-		batchResult, err := r.runScheduleShadowBatch(ctx, db, employerID, employmentIDs[offset:endOffset], startDate, endDate, start, end)
+		batchResult, err := r.runScheduleShadowBatch(ctx, db, employerID, employments[offset:endOffset], startDate, endDate, start, end)
 		if err != nil {
 			return ScheduleShadowRunResult{}, err
 		}
@@ -78,7 +78,28 @@ func (r ScheduleRepository) RunScheduleShadowComparison(ctx context.Context, emp
 	return result, nil
 }
 
-func (r ScheduleRepository) runScheduleShadowBatch(ctx context.Context, db DBTX, employerID uuid.UUID, employmentIDs []uuid.UUID, startDate, endDate time.Time, start, end string) (ScheduleShadowRunResult, error) {
+type shadowEmploymentRange struct {
+	id        uuid.UUID
+	startDate time.Time
+	endDate   *time.Time
+}
+
+func clampShadowDateRange(startDate, endDate time.Time, emp shadowEmploymentRange) (time.Time, time.Time) {
+	clampedStart, clampedEnd := startDate, endDate
+	if emp.startDate.After(clampedStart) {
+		clampedStart = emp.startDate
+	}
+	if emp.endDate != nil && emp.endDate.Before(clampedEnd) {
+		clampedEnd = *emp.endDate
+	}
+	return clampedStart, clampedEnd
+}
+
+func (r ScheduleRepository) runScheduleShadowBatch(ctx context.Context, db DBTX, employerID uuid.UUID, employments []shadowEmploymentRange, startDate, endDate time.Time, start, end string) (ScheduleShadowRunResult, error) {
+	employmentIDs := make([]uuid.UUID, len(employments))
+	for i, emp := range employments {
+		employmentIDs[i] = emp.id
+	}
 	legacy, err := loadLegacyShadowDays(ctx, db, employmentIDs, start, end)
 	if err != nil {
 		return ScheduleShadowRunResult{}, err
@@ -100,17 +121,18 @@ func (r ScheduleRepository) runScheduleShadowBatch(ctx context.Context, db DBTX,
 	}
 	records := make([]ScheduleShadowMismatchRecord, 0)
 	compared := 0
-	for _, employmentID := range employmentIDs {
-		for date := startDate; !date.After(endDate); date = date.AddDate(0, 0, 1) {
+	for _, emp := range employments {
+		clampedStart, clampedEnd := clampShadowDateRange(startDate, endDate, emp)
+		for date := clampedStart; !date.After(clampedEnd); date = date.AddDate(0, 0, 1) {
 			dateString := date.Format("2006-01-02")
-			key := shadowDayKey(employmentID, dateString)
+			key := shadowDayKey(emp.id, dateString)
 			resolverSnapshot := resolver[key]
 			if resolverSnapshot == nil {
 				return ScheduleShadowRunResult{}, fmt.Errorf("resolver omitted %s", key)
 			}
 			legacyDay := legacy[key]
 			if legacyDay == nil {
-				legacyDay = &legacyShadowDay{EmploymentID: employmentID, BusinessDate: dateString, Status: "missing"}
+				legacyDay = &legacyShadowDay{EmploymentID: emp.id, BusinessDate: dateString, Status: "missing"}
 			}
 			legacySnapshot := legacyShadowSnapshot(*legacyDay)
 			for _, kind := range classifyShadowMismatch(legacySnapshot, resolverSnapshot) {
@@ -122,7 +144,7 @@ func (r ScheduleRepository) runScheduleShadowBatch(ctx context.Context, db DBTX,
 				if err != nil {
 					return ScheduleShadowRunResult{}, err
 				}
-				records = append(records, ScheduleShadowMismatchRecord{EmployerID: employerID, EmploymentID: employmentID, BusinessDate: dateString, MismatchKind: kind, LegacySnapshot: legacyJSON, ResolverSnapshot: resolverJSON, ResolverVersion: lifecycleResolverVersion})
+				records = append(records, ScheduleShadowMismatchRecord{EmployerID: employerID, EmploymentID: emp.id, BusinessDate: dateString, MismatchKind: kind, LegacySnapshot: legacyJSON, ResolverSnapshot: resolverJSON, ResolverVersion: lifecycleResolverVersion})
 			}
 			compared++
 		}
@@ -133,19 +155,33 @@ func (r ScheduleRepository) runScheduleShadowBatch(ctx context.Context, db DBTX,
 	return ScheduleShadowRunResult{ComparedDays: compared, MismatchCount: len(records)}, nil
 }
 
-func loadShadowEmploymentIDs(ctx context.Context, db DBTX, employerID uuid.UUID, startDate, endDate string) ([]uuid.UUID, error) {
-	rows, err := db.Query(ctx, `SELECT id FROM employment_segments WHERE employer_id = $1 AND deleted_at IS NULL AND start_date <= $2::date AND (end_date IS NULL OR end_date >= $3::date) ORDER BY id`, employerID, endDate, startDate)
+func loadShadowEmployments(ctx context.Context, db DBTX, employerID uuid.UUID, startDate, endDate string) ([]shadowEmploymentRange, error) {
+	rows, err := db.Query(ctx, `SELECT id, start_date::text, end_date::text FROM employment_segments WHERE employer_id = $1 AND deleted_at IS NULL AND start_date <= $2::date AND (end_date IS NULL OR end_date >= $3::date) ORDER BY id`, employerID, endDate, startDate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := make([]uuid.UUID, 0)
+	result := make([]shadowEmploymentRange, 0)
 	for rows.Next() {
-		var employmentID uuid.UUID
-		if err := rows.Scan(&employmentID); err != nil {
+		var emp shadowEmploymentRange
+		var startStr string
+		var endStr *string
+		if err := rows.Scan(&emp.id, &startStr, &endStr); err != nil {
 			return nil, err
 		}
-		result = append(result, employmentID)
+		parsedStart, err := time.Parse("2006-01-02", startStr)
+		if err != nil {
+			return nil, err
+		}
+		emp.startDate = parsedStart
+		if endStr != nil && *endStr != "" {
+			parsedEnd, err := time.Parse("2006-01-02", *endStr)
+			if err != nil {
+				return nil, err
+			}
+			emp.endDate = &parsedEnd
+		}
+		result = append(result, emp)
 	}
 	return result, rows.Err()
 }

@@ -2421,6 +2421,10 @@
     "viewMyClock": "Xem chi tiết chấm công",
     "noEmployeeRecord": "Chưa có hồ sơ nhân viên để chấm công",
     "clock": {
+      "load_error": "Không thể tải thông tin chấm công.",
+      "schedule_load_error": "Không thể tải lịch hôm nay. Bạn vẫn có thể chấm công.",
+      "retry": "Thử lại",
+      "no_employment": "Không có thông tin công việc đang hiệu lực để chấm công.",
       "geofence_status_label": "Trạng thái vị trí chấm công",
       "wifi_verified": "(Wi-Fi hợp lệ)",
       "wifi_invalid": "(Ngoài mạng)",

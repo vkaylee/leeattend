@@ -155,6 +155,24 @@ export interface paths {
         patch: operations["patch_api_v1_assignment_rules_rule_id"];
         trace?: never;
     };
+    "/api/v1/assignment-rules/{rule_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["get_api_v1_assignment_rules_rule_id_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assignments": {
         parameters: {
             query?: never;
@@ -4801,6 +4819,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schedules/{employment_id}/{business_date}/resolve-unscheduled": {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                employment_id: string;
+                business_date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Atomically publish a manual schedule, reconcile unlinked work entries on that date, and reprocess attendance for the authorized employment and business date. Returns 409 Conflict if any unlinked entry cannot uniquely match the chosen shift. */
+        post: operations["resolveUnscheduledSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedules/{employment_id}/{business_date}/break-worked": {
         parameters: {
             query?: never;
@@ -5151,23 +5191,7 @@ export interface paths {
         };
         get: operations["get_api_v1_work_segments"];
         put?: never;
-        post: operations["post_api_v1_work_segments"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/work-segments/bulk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["post_api_v1_work_segments_bulk"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5184,9 +5208,9 @@ export interface paths {
             cookie?: never;
         };
         get: operations["get_api_v1_work_segments_segment_id"];
-        put: operations["put_api_v1_work_segments_segment_id"];
+        put?: never;
         post?: never;
-        delete: operations["delete_api_v1_work_segments_segment_id"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5448,7 +5472,9 @@ export interface components {
             start_date?: string;
         };
         AssigneeType: string;
+        /** @description Configuration history for personal assignment rule versions and roster overrides; not official schedule revision history. */
         AssignmentHistory: {
+            /** @description Personal rule actions use fixed, pattern, or explicit_off; roster overrides use roster. */
             assignment_type?: string;
             created_at?: string;
             date_range?: string;
@@ -5458,16 +5484,50 @@ export interface components {
             shift_name?: string | null;
         };
         AssignmentRule: {
+            /** @enum {string} */
+            action_type?: "fixed_shift" | "pattern" | "explicit_off";
+            anchor_date?: string | null;
             conditions?: components["schemas"]["AssignmentRuleConditions"];
             created_at?: string;
+            employment_id?: string | null;
             end_date?: string | null;
             id?: string;
             is_active?: boolean;
             name?: string;
-            pattern_id?: string;
+            pattern_id?: string | null;
             priority?: number;
+            reason?: string | null;
+            /** @enum {string} */
+            scope_tier?: "personal" | "group";
+            /** @enum {string} */
+            selector_type?: "employment" | "group_filter";
             start_date?: string | null;
+            template_ids?: string[];
             updated_at?: string;
+            version_id?: string;
+            version_number?: number;
+        };
+        AssignmentRuleVersion: {
+            /** @enum {string} */
+            action_type?: "fixed_shift" | "pattern" | "explicit_off";
+            anchor_date?: string | null;
+            conditions?: components["schemas"]["AssignmentRuleConditions"];
+            created_at?: string;
+            created_by?: string | null;
+            effective_from?: string;
+            effective_to?: string | null;
+            employment_id?: string | null;
+            id?: string;
+            pattern_id?: string | null;
+            priority?: number;
+            reason?: string | null;
+            rule_id?: string;
+            /** @enum {string} */
+            selector_type?: "employment" | "group_filter";
+            /** @enum {string} */
+            status?: "active" | "superseded";
+            template_ids?: string[];
+            version_number?: number;
         };
         AssignmentRuleConditions: {
             department_id?: string | null;
@@ -5825,12 +5885,20 @@ export interface components {
             value?: string;
         };
         CreateAssignmentRuleRequest: {
+            /** @enum {string} */
+            action_type?: "fixed_shift" | "pattern" | "explicit_off";
+            anchor_date?: string | null;
             conditions?: components["schemas"]["AssignmentRuleConditions"];
+            employment_id?: string | null;
             end_date?: string | null;
             name?: string;
-            pattern_id?: string;
+            pattern_id?: string | null;
             priority?: number;
+            reason?: string | null;
+            /** @enum {string} */
+            scope_tier?: "personal" | "group";
             start_date?: string | null;
+            template_ids?: string[];
         };
         CreateBehalfAssignmentRequest: {
             assignee_user_id?: string;
@@ -7518,7 +7586,28 @@ export interface components {
             started_at?: string | null;
             task_type: string;
         };
+        MonitorOutboxJobType: {
+            task_type: string;
+            pending: number;
+            processing: number;
+            failed: number;
+            dead_letter: number;
+            completed: number;
+        };
+        /** @description PostgreSQL outbox state; not evidence of sweeper health. Counts reflect current retained rows. */
+        MonitorOutboxTelemetry: {
+            /** @enum {string} */
+            status: "available" | "unavailable";
+            /** @enum {string} */
+            source: "postgres.outbox_jobs";
+            error_code: string | null;
+            /** @description More than 100 job types exist. */
+            truncated: boolean;
+            oldest_queued_job: components["schemas"]["MonitorOldestJob"];
+            task_types: components["schemas"]["MonitorOutboxJobType"][];
+        };
         MonitorOperationalSnapshot: {
+            outbox: components["schemas"]["MonitorOutboxTelemetry"];
             active_workers?: number | null;
             completed_today?: number | null;
             dependencies: components["schemas"]["MonitorDependencyHealthSet"];
@@ -8603,7 +8692,9 @@ export interface components {
         ScheduleReplanBreak: {
             break_punch_mode: string;
             end: string;
+            end_utc_offset_minutes?: number | null;
             start: string;
+            start_utc_offset_minutes?: number | null;
         };
         ScheduleReplanInterval: {
             break_punch_mode: string;
@@ -8611,6 +8702,7 @@ export interface components {
             end: string;
             end_day_offset: number;
             end_utc_offset_minutes?: number | null;
+            shift_version_id?: string | null;
             sort_order: number;
             start: string;
             start_day_offset: number;
@@ -9080,14 +9172,20 @@ export interface components {
             count: number;
         };
         UpdateAssignmentRuleRequest: {
+            /** @enum {string|null} */
+            action_type?: "fixed_shift" | "pattern" | "explicit_off" | null;
+            anchor_date?: string | null;
             conditions?: components["schemas"]["AssignmentRuleConditions"];
+            employment_id?: string | null;
             end_date?: string | null;
             is_active?: boolean | null;
             max_concurrent_workers?: number | null;
             name?: string | null;
             pattern_id?: string | null;
             priority?: number | null;
+            reason?: string | null;
             start_date?: string | null;
+            template_ids?: string[] | null;
         };
         UpdateChecklistItemStatusRequest: {
             notes?: string | null;
@@ -10220,6 +10318,33 @@ export interface operations {
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_api_v1_assignment_rules_rule_id_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentRuleVersion"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
         };
     };
     get_api_v1_assignments: {
@@ -22486,6 +22611,54 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    resolveUnscheduledSchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                employment_id: string;
+                business_date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    shift_id: string;
+                    reason: string;
+                    timezone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Published schedule and recalculation result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        batch_id: string;
+                        /** Format: uuid */
+                        revision_id: string;
+                        /** Format: date-time */
+                        published_at: string;
+                        recalculated: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     post_api_v1_schedules_employment_id_business_date_break_worked: {
         parameters: {
             query?: never;
@@ -23389,74 +23562,6 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    post_api_v1_work_segments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JsonObject"];
-                };
-            };
-            /** @description Successful response without body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            500: components["responses"]["InternalError"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    post_api_v1_work_segments_bulk: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JsonObject"];
-                };
-            };
-            /** @description Successful response without body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            500: components["responses"]["InternalError"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     get_api_v1_work_segments_segment_id: {
         parameters: {
             query?: never;
@@ -23489,78 +23594,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
-        };
-    };
-    put_api_v1_work_segments_segment_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                segment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JsonObject"];
-                };
-            };
-            /** @description Successful response without body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            500: components["responses"]["InternalError"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    delete_api_v1_work_segments_segment_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                segment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JsonObject"];
-                };
-            };
-            /** @description Successful response without body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            500: components["responses"]["InternalError"];
-            503: components["responses"]["ServiceUnavailable"];
         };
     };
     get_api_v1_working_conditions: {

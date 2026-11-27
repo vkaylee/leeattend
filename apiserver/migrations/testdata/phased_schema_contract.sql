@@ -33,7 +33,7 @@ BEGIN
         SELECT 1
         FROM (VALUES
             ('employment_segments'), ('employment_phases'),
-            ('employment_location_assignments'), ('working_pattern_assignment_rules'),
+            ('employment_location_assignments'), ('schedule_assignment_rules'), ('schedule_assignment_rule_versions'),
             ('attendance_sources'), ('attendance_source_pull_states'),
             ('external_attendance_events'), ('payroll_incentive_assignments')
         ) AS required(name)
@@ -46,7 +46,10 @@ BEGIN
         RAISE EXCEPTION 'phased schema check failed: renamed or roadmap table missing';
     END IF;
 
-    IF to_regclass('public.employments') IS NOT NULL
+    IF to_regclass('public.employee_shifts') IS NOT NULL
+       OR to_regclass('public.employee_working_patterns') IS NOT NULL
+       OR to_regclass('public.working_pattern_assignment_rules') IS NOT NULL
+       OR to_regclass('public.employments') IS NOT NULL
        OR to_regclass('public.employee_phases') IS NOT NULL
        OR to_regclass('public.employee_assignments') IS NOT NULL
        OR to_regclass('public.assignment_rules') IS NOT NULL
@@ -191,6 +194,19 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.feature_flags WHERE flag_key = 'ff_econtracts' AND enabled = false)
        OR NOT EXISTS (SELECT 1 FROM public.feature_flags WHERE flag_key = 'ff_ess' AND enabled = false) THEN
         RAISE EXCEPTION 'phased schema check failed: default feature flags missing';
+    END IF;
+
+    -- ADR-020 unified schedule assignment rules invariants
+    IF to_regclass('public.schedule_assignment_rules') IS NULL
+       OR to_regclass('public.schedule_assignment_rule_versions') IS NULL
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.schedule_assignment_rule_versions'::regclass AND conname = 'schedule_assignment_rule_versions_active_no_overlap' AND contype = 'x')
+       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.schedule_assignment_rule_versions'::regclass AND tgname = 'trg_schedule_assignment_rule_version_guard' AND NOT tgisinternal)
+       OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schedule_day_revisions' AND column_name = 'rule_version_id')
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.schedule_day_revisions'::regclass AND conname = 'schedule_day_revisions_rule_version_fkey' AND contype = 'f')
+       OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'working_pattern_details' AND column_name = 'day_outcome')
+       OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'working_pattern_details' AND column_name = 'sort_order')
+       OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shift_rosters' AND column_name = 'additional_shifts') THEN
+        RAISE EXCEPTION 'phased schema check failed: unified schedule assignment rule tables, constraints, triggers, or multi-shift columns missing';
     END IF;
 
     IF (SELECT count(*) FROM public.payroll_metric_definitions WHERE code IN (

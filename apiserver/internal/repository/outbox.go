@@ -152,11 +152,22 @@ func CompleteScheduleOfficeJob(ctx context.Context, db DBTX, jobID, leaseToken, 
 	if err != nil {
 		return err
 	}
-	batch, err := uuid.Parse(batchID)
-	if err != nil {
-		return fmt.Errorf("batch ID: %w", err)
+	var batch *uuid.UUID
+	if batchID != "" {
+		parsed, err := uuid.Parse(batchID)
+		if err != nil {
+			return fmt.Errorf("batch ID: %w", err)
+		}
+		if parsed != uuid.Nil {
+			batch = &parsed
+		}
 	}
-	result, err := db.Exec(ctx, `UPDATE outbox_jobs SET status = 'completed', payload = jsonb_set(payload, '{batch_id}', to_jsonb($3::text), true), lease_token = NULL, locked_until = NULL, updated_at = NOW() WHERE id = $1 AND status = 'processing' AND lease_token = $2`, id, token, batch.String())
+	var result pgconn.CommandTag
+	if batch == nil {
+		result, err = db.Exec(ctx, `UPDATE outbox_jobs SET status = 'completed', payload = jsonb_set(payload, '{outcome}', to_jsonb('already_published'::text), true), lease_token = NULL, locked_until = NULL, updated_at = NOW() WHERE id = $1 AND status = 'processing' AND lease_token = $2`, id, token)
+	} else {
+		result, err = db.Exec(ctx, `UPDATE outbox_jobs SET status = 'completed', payload = jsonb_set(payload, '{batch_id}', to_jsonb($3::text), true), lease_token = NULL, locked_until = NULL, updated_at = NOW() WHERE id = $1 AND status = 'processing' AND lease_token = $2`, id, token, batch.String())
+	}
 	if err != nil {
 		return mapOutboxSchemaError(err)
 	}

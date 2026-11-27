@@ -39,7 +39,7 @@ const (
 	scheduleLifecyclePermissionPublish  = "schedules:publish:office"
 	scheduleLifecyclePermissionAmend    = "schedules:amend"
 	scheduleLifecyclePermissionActivate = "schedules:activate"
-	scheduleLifecycleResolverVersion    = "schedule-resolver-v1"
+	scheduleLifecycleResolverVersion    = "schedule-resolver-v2"
 )
 
 type SchedulePreviewRequest struct {
@@ -77,6 +77,7 @@ type ScheduleReplanReplacement struct {
 
 type ScheduleReplanInterval struct {
 	SortOrder             int                   `json:"sort_order"`
+	ShiftVersionID        *uuid.UUID            `json:"shift_version_id,omitempty"`
 	Start                 string                `json:"start"`
 	End                   string                `json:"end"`
 	BreakPunchMode        string                `json:"break_punch_mode,omitempty"`
@@ -88,9 +89,11 @@ type ScheduleReplanInterval struct {
 }
 
 type ScheduleReplanBreak struct {
-	Start          string `json:"start"`
-	End            string `json:"end"`
-	BreakPunchMode string `json:"break_punch_mode,omitempty"`
+	Start                 string `json:"start"`
+	End                   string `json:"end"`
+	BreakPunchMode        string `json:"break_punch_mode,omitempty"`
+	StartUTCOffsetMinutes *int   `json:"start_utc_offset_minutes,omitempty"`
+	EndUTCOffsetMinutes   *int   `json:"end_utc_offset_minutes,omitempty"`
 }
 
 type ScheduleReplanPreviewRequest struct {

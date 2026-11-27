@@ -35,6 +35,12 @@ DROP TABLE IF EXISTS public.schedule_office_policies CASCADE;
 
 DROP TABLE IF EXISTS public.schedule_legacy_mutation_evidence CASCADE;
 
+DROP FUNCTION IF EXISTS public.guard_schedule_assignment_rule_version() CASCADE;
+
+DROP TABLE IF EXISTS public.schedule_assignment_rule_versions CASCADE;
+
+DROP TABLE IF EXISTS public.schedule_assignment_rules CASCADE;
+
 DROP TABLE IF EXISTS public.schedule_day_revisions CASCADE;
 
 DROP TABLE IF EXISTS public.raw_attendance_logs CASCADE;
@@ -45,9 +51,7 @@ DROP TABLE IF EXISTS public.holidays CASCADE;
 
 DROP TABLE IF EXISTS public.external_attendance_events CASCADE;
 
-DROP TABLE IF EXISTS public.employee_working_patterns CASCADE;
 
-DROP TABLE IF EXISTS public.employee_shifts CASCADE;
 
 DROP TABLE IF EXISTS public.attendance_staging_logs_y2026m12 CASCADE;
 
@@ -99,7 +103,6 @@ DROP TABLE IF EXISTS public.attendance_adjustment_evidence CASCADE;
 DROP INDEX IF EXISTS public.attendance_adjustment_requests_type_idx;
 DROP TABLE IF EXISTS public.attendance_adjustment_requests CASCADE;
 
-DROP TABLE IF EXISTS public.working_pattern_assignment_rules CASCADE;
 
 DROP TABLE IF EXISTS public.schedule_day_overrides CASCADE;
 DROP TABLE IF EXISTS public.attendance_action_idempotency CASCADE;

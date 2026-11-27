@@ -1,7 +1,7 @@
 import * as reactQuery from "@tanstack/react-query";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { createMockEmployee, createMockUseMyClockReturn, createMockUseMyProfile } from "@/__tests__/factories/test-factories";
 import Button from "@/components/ui/button";
@@ -81,6 +81,21 @@ describe("MyClockPage", () => {
     vi.mocked(reactQuery.useQuery).mockReturnValue({ data: { timezone: "UTC" } } as unknown as ReturnType<typeof reactQuery.useQuery>);
   });
 
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("updates active elapsed time and rolls the schedule date at midnight", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-20T23:58:00Z"));
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile());
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn({ entries: [{ punch_in_time: "2026-11-20T23:00:00Z", punch_out_time: null }] as ReturnType<typeof createMockUseMyClockReturn>["entries"] }));
+    render(<MyClockPage />);
+    expect(screen.getByTestId("today-hours-summary")).toHaveTextContent("58p");
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(screen.getByTestId("today-hours-summary")).toHaveTextContent("59p");
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(vi.mocked(reactQuery.useQuery).mock.calls.some(([options]) => options.queryKey?.includes("2026-11-21"))).toBe(true);
+  });
+
   it("renders loading state", () => {
     vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ isLoading: true }));
     vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn({ isLoading: false }));
@@ -95,6 +110,49 @@ describe("MyClockPage", () => {
 
     render(<MyClockPage />);
     expect(screen.getByText("common.no_profile")).toBeInTheDocument();
+  });
+
+  it("shows profile errors with retry instead of an empty profile", () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: undefined, isError: true, refetch }));
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
+    render(<MyClockPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("ess.clock.load_error");
+    fireEvent.click(screen.getByRole("button", { name: "ess.clock.retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("shows no employment without enabling attendance queries", () => {
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee({ active_employment_id: undefined }) }));
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
+    render(<MyClockPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("ess.clock.no_employment");
+    expect(essHooks.useMyClock).toHaveBeenCalledWith({ enabled: false });
+  });
+
+  it("keeps attendance available while the schedule loads", () => {
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee() }));
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: unknown[] }) =>
+      (opts.queryKey?.[0] === "schedules" ? { isLoading: true } : { data: { timezone: "UTC" } }) as unknown as ReturnType<typeof reactQuery.useQuery>,
+    );
+    render(<MyClockPage />);
+    expect(screen.getByTestId("my-clock-skeleton")).toBeInTheDocument();
+    expect(screen.getByTestId("punch-card")).toBeInTheDocument();
+  });
+
+  it("shows schedule errors instead of missing schedule", () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee() }));
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: unknown[] }) =>
+      (opts.queryKey?.[0] === "schedules" ? { isError: true, refetch } : { data: { timezone: "UTC" } }) as unknown as ReturnType<typeof reactQuery.useQuery>,
+    );
+    render(<MyClockPage />);
+    fireEvent.click(screen.getByRole("button", { name: "ess.clock.retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("punch-card")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("ess.clock.schedule_load_error");
   });
 
   it("renders content and handles punch successfully", async () => {

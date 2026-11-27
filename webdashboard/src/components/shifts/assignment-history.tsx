@@ -42,7 +42,11 @@ export function AssignmentHistory({ history, selectedEmployee }: AssignmentHisto
               </TableCell>
               <TableCell className="p-4 text-sm font-bold text-slate-700 dark:text-slate-200">{h.employee_name}</TableCell>
               <TableCell className="p-4">
-                {h.assignment_type === 'roster' ? (
+                {h.assignment_type === 'explicit_off' ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold uppercase tracking-tighter border border-slate-200 dark:border-slate-700">
+                    <ShieldCheck size={10} /> {t("shifts.off_day")}
+                  </span>
+                ) : h.assignment_type === 'roster' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-600 dark:text-teal-300 text-[10px] font-bold uppercase tracking-tighter border border-teal-100">
                     <Zap size={10} /> {t("shifts.types.flexible")}
                   </span>

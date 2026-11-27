@@ -30,6 +30,20 @@ export async function copyPreviousMonth({
   try {
     const prevSchedules = await fetchSchedules(prevStartStr,
     prevEndStr,);
+    // ponytail: Bulk roster accepts one shift per day; support multi-shift payload before copying these days.
+    const hasMultiShiftRoster = prevSchedules.some(({ schedules }) => {
+      const workDates = new Set<string>();
+      return schedules.some(({ date, source, shift_id }) => {
+        if (source !== "roster" || !shift_id) return false;
+        if (workDates.has(date)) return true;
+        workDates.add(date);
+        return false;
+      });
+    });
+    if (hasMultiShiftRoster) {
+      toast.error(t("shifts.messages.copy_multi_shift_unsupported"));
+      return;
+    }
     const currentYearMonth = format(currentMonth, "yyyy-MM");
     const monthDayStrings = new Set(
       monthDays.map((d) => format(d, "yyyy-MM-dd")),

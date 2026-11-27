@@ -2424,6 +2424,10 @@
     "viewMyClock": "Xem chi tiết chấm công",
     "noEmployeeRecord": "未关联员工档案，无法进行考勤",
     "clock": {
+      "load_error": "无法加载考勤信息。",
+      "schedule_load_error": "无法加载今日排班，仍可进行考勤。",
+      "retry": "重试",
+      "no_employment": "没有可用于考勤的有效雇佣记录。",
       "geofence_status_label": "Trạng thái vị trí chấm công",
       "wifi_verified": "(Wi-Fi hợp lệ)",
       "wifi_invalid": "(Ngoài mạng)",

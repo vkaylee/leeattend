@@ -53,8 +53,4 @@ func registerSchedulingRoutes(
 	registerRoute(router, "GET /api/v1/shift-swaps/stats", swap.Stats)
 	registerRoute(router, "GET /api/v1/work-segments", segment.List)
 	registerRoute(router, "GET /api/v1/work-segments/{segment_id}", segment.Get)
-	registerRoute(router, "POST /api/v1/work-segments", segment.Create)
-	registerRoute(router, "PUT /api/v1/work-segments/{segment_id}", segment.Update)
-	registerRoute(router, "DELETE /api/v1/work-segments/{segment_id}", segment.Delete)
-	registerRoute(router, "POST /api/v1/work-segments/bulk", segment.BulkCreate)
 }

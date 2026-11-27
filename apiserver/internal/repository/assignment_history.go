@@ -24,23 +24,21 @@ func scanAssignmentHistory(row interface{ Scan(...any) error }) (api.AssignmentH
 const assignmentHistoryQuery = `
 	SELECT id, employee_id, employee_name, assignment_type, shift_name, date_range, created_at
 	FROM (
-		SELECT es.id, emp.employee_id,
+		SELECT v.id, emp.employee_id,
 			COALESCE((SELECT full_name FROM employees WHERE id = emp.employee_id), '') AS employee_name,
-			'fixed' AS assignment_type, st.name AS shift_name,
-			TO_CHAR(es.start_date, 'YYYY-MM-DD') || CASE WHEN es.end_date IS NULL THEN ' -> ∞' ELSE ' -> ' || TO_CHAR(es.end_date, 'YYYY-MM-DD') END AS date_range,
-			es.created_at
-		FROM employee_shifts es
-		JOIN shift_templates st ON st.id = es.template_id
-		JOIN employment_segments emp ON emp.id = es.employment_id
-		UNION ALL
-		SELECT ewp.id, emp.employee_id,
-			COALESCE((SELECT full_name FROM employees WHERE id = emp.employee_id), '') AS employee_name,
-			'pattern' AS assignment_type, wp.name AS shift_name,
-			TO_CHAR(ewp.start_date, 'YYYY-MM-DD') || CASE WHEN ewp.end_date IS NULL THEN ' -> ∞' ELSE ' -> ' || TO_CHAR(ewp.end_date, 'YYYY-MM-DD') END AS date_range,
-			ewp.created_at
-		FROM employee_working_patterns ewp
-		JOIN working_patterns wp ON wp.id = ewp.pattern_id
-		JOIN employment_segments emp ON emp.id = ewp.employment_id
+			CASE v.action_type WHEN 'pattern' THEN 'pattern' WHEN 'explicit_off' THEN 'explicit_off' ELSE 'fixed' END AS assignment_type,
+			CASE WHEN v.action_type = 'pattern' THEN wp.name
+				WHEN v.action_type = 'fixed_shift' THEN (
+					SELECT string_agg(st.name, ', ' ORDER BY ids.ordinality)
+					FROM jsonb_array_elements_text(v.action_payload->'template_ids') WITH ORDINALITY AS ids(id, ordinality)
+					JOIN shift_templates st ON st.id::text = ids.id
+				)
+			END AS shift_name,
+			TO_CHAR(v.effective_from, 'YYYY-MM-DD') || CASE WHEN v.effective_to IS NULL THEN ' -> ∞' ELSE ' -> ' || TO_CHAR(v.effective_to, 'YYYY-MM-DD') END AS date_range,
+			v.created_at
+		FROM schedule_assignment_rule_versions v
+		JOIN employment_segments emp ON emp.id = v.employment_id
+		LEFT JOIN working_patterns wp ON wp.id = v.pattern_id
 		UNION ALL
 		SELECT sr.id, emp.employee_id,
 			COALESCE((SELECT full_name FROM employees WHERE id = emp.employee_id), '') AS employee_name,

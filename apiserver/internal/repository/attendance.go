@@ -335,7 +335,7 @@ func insertAttendanceRawLog(ctx context.Context, db DBTX, employmentID uuid.UUID
 }
 
 // resolvePunchSegment accepts an explicit segment only when it owns the employment,
-// belongs to a current published revision (or legacy day with no official revision),
+// belongs to a current published revision,
 // and covers the punch timestamp (with up to 2h pre-shift check-in window).
 // Without an explicit segment, it prefers a unique in-shift match before falling back
 // to a unique upcoming segment within the 2h early check-in window.
@@ -343,18 +343,9 @@ func resolvePunchSegment(ctx context.Context, db DBTX, employmentID uuid.UUID, r
 	const eligible = `ws.segment_status <> 'cancelled'
 		AND ws.scheduled_start_at IS NOT NULL
 		AND ws.scheduled_end_at IS NOT NULL
-		AND (
-			(ws.schedule_revision_id IS NOT NULL AND sdr.state = 'published')
-			OR (
-				ws.schedule_revision_id IS NULL
-				AND NOT EXISTS (
-					SELECT 1 FROM schedule_day_revisions cur
-					WHERE cur.employment_id = ws.employment_id
-					  AND cur.business_date = ws.date
-					  AND cur.state IN ('published', 'explicit_off')
-				)
-			)
-		)`
+		AND sdr.state = 'published'
+		AND sdr.employment_id = ws.employment_id
+		AND sdr.business_date = ws.date`
 	if requestedID != nil {
 		var segmentID uuid.UUID
 		err := db.QueryRow(ctx, `SELECT ws.id

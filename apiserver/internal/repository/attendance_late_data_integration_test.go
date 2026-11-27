@@ -9,28 +9,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
 )
 
 func TestIntegrationPunchInPinsUniqueMaterializedSegmentSnapshot(t *testing.T) {
-	pool, ctx := requireIntegrationDatabase(t)
-	employerID, employeeID, employmentID, actorID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	templateID, versionID, segmentID := uuid.New(), uuid.New(), uuid.New()
-	mustExec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query, args...); err != nil {
-			t.Fatalf("fixture query failed: %v", err)
-		}
-	}
-	mustExec(`INSERT INTO employers (id, name) VALUES ($1, 'segment-snapshot-employer')`, employerID)
-	seedIntegrationEmployeeGraphWithRange(t, ctx, pool, employeeID, employerID, employmentID, employeeID.String(), "segment-snapshot-employee", "2026-01-01", "2026-01-01", "")
-	mustExec(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'integration-test-hash')`, actorID, actorID.String()+"@invalid.test")
-	mustExec(`INSERT INTO shift_templates (id, name) VALUES ($1, 'segment-snapshot-template')`, templateID)
-	mustExec(`INSERT INTO shift_versions (id, template_id, version_number, name, effective_from, change_type, created_by) VALUES ($1, $2, 1, 'segment-snapshot-version', DATE '2026-01-01', 'create', $3)`, versionID, templateID, actorID)
+	pool, ctx, employmentID, _, templateID, versionID := seedAttendanceSegmentFixture(t, "segment-snapshot")
+	segmentID := uuid.New()
+	tx, revisionID := beginAttendanceRevision(t, ctx, pool, employmentID, versionID)
 	punch := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	breaks := []byte(`[{"break_punch_mode":"required"}]`)
-	mustExec(`INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2, $3::date, 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $4, $5, $3::date + TIME '08:00', $3::date + TIME '17:00', $6::jsonb)`, segmentID, employmentID, punch.Format("2006-01-02"), templateID, versionID, breaks)
+	if _, err := tx.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, schedule_revision_id) VALUES ($1, $2, $3::date, 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $4, $5, $3::date + TIME '08:00', $3::date + TIME '17:00', $6::jsonb, $7)`, segmentID, employmentID, punch.Format("2006-01-02"), templateID, versionID, breaks, revisionID); err != nil {
+		t.Fatalf("insert segment: %v", err)
+	}
+	publishAttendanceRevision(t, ctx, tx, revisionID)
 
 	record, err := (AttendanceRepository{DB: pool}).PunchIn(ctx, employmentID, nil, "work", nil, false, punch)
 	if err != nil {
@@ -81,9 +74,11 @@ func TestIntegrationRawPunchIngestRemainsAllowedAfterClosedAttendanceSnapshot(t 
 func TestIntegrationOvernightPunchPinsBusinessDateSegment(t *testing.T) {
 	pool, ctx, employmentID, employeeID, templateID, versionID := seedAttendanceSegmentFixture(t, "overnight")
 	segmentID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2, DATE '2026-11-20', 0, '22:00', '06:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $3, $4, TIMESTAMPTZ '2026-11-20 22:00:00+00', TIMESTAMPTZ '2026-11-21 06:00:00+00', '[]'::jsonb)`, segmentID, employmentID, templateID, versionID); err != nil {
+	tx, revisionID := beginAttendanceRevision(t, ctx, pool, employmentID, versionID)
+	if _, err := tx.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, schedule_revision_id) VALUES ($1, $2, DATE '2026-11-20', 0, '22:00', '06:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $3, $4, TIMESTAMPTZ '2026-11-20 22:00:00+00', TIMESTAMPTZ '2026-11-21 06:00:00+00', '[]'::jsonb, $5)`, segmentID, employmentID, templateID, versionID, revisionID); err != nil {
 		t.Fatalf("insert overnight segment: %v", err)
 	}
+	publishAttendanceRevision(t, ctx, tx, revisionID)
 	in, err := (AttendanceRepository{DB: pool}).PunchIn(ctx, employmentID, nil, "work", nil, false, time.Date(2026, 11, 20, 23, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("overnight punch-in: %v", err)
@@ -103,13 +98,15 @@ func TestIntegrationOvernightPunchPinsBusinessDateSegment(t *testing.T) {
 func TestIntegrationSplitShiftUsesIndependentTimeEntrySessions(t *testing.T) {
 	pool, ctx, employmentID, employeeID, templateID, versionID := seedAttendanceSegmentFixture(t, "split")
 	firstID, secondID := uuid.New(), uuid.New()
-	insert := `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2, DATE '2026-11-20', $3, $4, $5, 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $6, $7, $8, $9, '[]'::jsonb)`
-	if _, err := pool.Exec(ctx, insert, firstID, employmentID, 0, "08:00", "12:00", templateID, versionID, time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC), time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)); err != nil {
+	tx, revisionID := beginAttendanceRevision(t, ctx, pool, employmentID, versionID)
+	insert := `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, schedule_revision_id) VALUES ($1, $2, DATE '2026-11-20', $3, $4, $5, 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $6, $7, $8, $9, '[]'::jsonb, $10)`
+	if _, err := tx.Exec(ctx, insert, firstID, employmentID, 0, "08:00", "12:00", templateID, versionID, time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC), time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC), revisionID); err != nil {
 		t.Fatalf("insert first split segment: %v", err)
 	}
-	if _, err := pool.Exec(ctx, insert, secondID, employmentID, 1, "13:00", "17:00", templateID, versionID, time.Date(2026, 11, 20, 13, 0, 0, 0, time.UTC), time.Date(2026, 11, 20, 17, 0, 0, 0, time.UTC)); err != nil {
+	if _, err := tx.Exec(ctx, insert, secondID, employmentID, 1, "13:00", "17:00", templateID, versionID, time.Date(2026, 11, 20, 13, 0, 0, 0, time.UTC), time.Date(2026, 11, 20, 17, 0, 0, 0, time.UTC), revisionID); err != nil {
 		t.Fatalf("insert second split segment: %v", err)
 	}
+	publishAttendanceRevision(t, ctx, tx, revisionID)
 	repo := AttendanceRepository{DB: pool}
 	first, err := repo.PunchIn(ctx, employmentID, nil, "work", nil, false, time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC))
 	if err != nil {
@@ -153,6 +150,75 @@ func seedAttendanceSegmentFixture(t *testing.T, name string) (*pgxpool.Pool, con
 	return pool, ctx, employmentID, employeeID, templateID, versionID
 }
 
+func beginAttendanceRevision(t *testing.T, ctx context.Context, pool *pgxpool.Pool, employmentID, versionID uuid.UUID) (pgx.Tx, uuid.UUID) {
+	t.Helper()
+	var employerID, actorID uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT e.employer_id, v.created_by FROM employment_segments e CROSS JOIN shift_versions v WHERE e.id = $1 AND v.id = $2`, employmentID, versionID).Scan(&employerID, &actorID); err != nil {
+		t.Fatalf("load revision fixture context: %v", err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin revision fixture: %v", err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			t.Fatalf("revision fixture: %v", err)
+		}
+	}
+	batchID, revisionID := uuid.New(), uuid.New()
+	exec(`SELECT set_config('schedule.lifecycle_publication', 'on', true)`)
+	exec(`INSERT INTO schedule_publication_batches (id, idempotency_key, request_hash, mode, status, requested_by, operation, response_snapshot, reason, timezone, range_start, range_end) VALUES ($1, $2, repeat('d', 64), 'rotating', 'published', $3, 'publish', '{}'::jsonb, 'attendance fixture', 'UTC', DATE '2026-11-20', DATE '2026-11-20')`, batchID, batchID.String(), actorID)
+	exec(`INSERT INTO schedule_day_revisions (id, employment_id, employer_id, business_date, timezone, revision_number, state, publication_batch_id, source, source_snapshot, resolver_version, reason, published_by, published_actor_type, published_at) VALUES ($1, $2, $3, DATE '2026-11-20', 'UTC', 1, 'draft', $4, 'pattern', '{}'::jsonb, 'schedule-resolver-v1', 'attendance fixture', $5, 'human', NULL)`, revisionID, employmentID, employerID, batchID, actorID)
+	return tx, revisionID
+}
+
+func publishAttendanceRevision(t *testing.T, ctx context.Context, tx pgx.Tx, revisionID uuid.UUID) {
+	t.Helper()
+	if _, err := tx.Exec(ctx, `UPDATE schedule_day_revisions SET state = 'published', published_at = CURRENT_TIMESTAMP WHERE id = $1`, revisionID); err != nil {
+		t.Fatalf("publish revision: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit revision fixture: %v", err)
+	}
+}
+
+func TestIntegrationPunchInRejectsLegacySegmentButStoresUnscheduled(t *testing.T) {
+	pool, ctx, employmentID, _, templateID, versionID := seedAttendanceSegmentFixture(t, "legacy-punch")
+	segmentID := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, source, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2, DATE '2026-11-20', 0, '08:00', '17:00', 'work', 'scheduled', 'manual', $3, $4, TIMESTAMPTZ '2026-11-20 08:00:00+00', TIMESTAMPTZ '2026-11-20 17:00:00+00', '[]'::jsonb)`, segmentID, employmentID, templateID, versionID); err != nil {
+		t.Fatalf("insert legacy segment: %v", err)
+	}
+	repo := AttendanceRepository{DB: pool}
+	punch := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	if _, err := repo.PunchIn(ctx, employmentID, &segmentID, "work", nil, false, punch); !errors.Is(err, api.ErrWorkSegmentNotFound) {
+		t.Fatalf("explicit legacy segment error=%v, want ErrWorkSegmentNotFound", err)
+	}
+	segmentRepo := WorkSegmentRepository{DB: pool}
+	if _, err := segmentRepo.GetSegment(ctx, segmentID); !errors.Is(err, api.ErrWorkSegmentNotFound) {
+		t.Fatalf("legacy segment read error=%v, want ErrWorkSegmentNotFound", err)
+	}
+	list, err := segmentRepo.ListSegments(ctx, api.WorkSegmentFilter{EmploymentIDs: []uuid.UUID{employmentID}}, 1, 50)
+	if err != nil || list.TotalCount != 0 {
+		t.Fatalf("legacy segment list=%+v err=%v, want empty", list, err)
+	}
+	record, err := repo.PunchIn(ctx, employmentID, nil, "work", nil, false, punch)
+	if err != nil {
+		t.Fatalf("unscheduled punch-in: %v", err)
+	}
+	if record.SegmentID != nil || record.ShiftVersionID != nil {
+		t.Fatalf("unscheduled punch pins segment=%v version=%v, want nil", record.SegmentID, record.ShiftVersionID)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM time_entries WHERE employment_id = $1 AND segment_id IS NULL`, employmentID).Scan(&count); err != nil {
+		t.Fatalf("count unscheduled entries: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("unscheduled entry count=%d, want 1", count)
+	}
+}
+
 func TestIntegrationRequiredBreakWorkOutRejectsOpenOrMissingBreak(t *testing.T) {
 	pool, ctx := requireIntegrationDatabase(t)
 	employerID, employeeID, employmentID, actorID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -173,7 +239,11 @@ func TestIntegrationRequiredBreakWorkOutRejectsOpenOrMissingBreak(t *testing.T) 
 	mustExec(`INSERT INTO shift_templates (id, name) VALUES ($1, 'required-break-template')`, templateID)
 	mustExec(`INSERT INTO shift_versions (id, template_id, version_number, name, effective_from, change_type, created_by) VALUES ($1, $2, 1, 'required-break-version', DATE '2026-01-01', 'create', $3)`, versionID, templateID, actorID)
 	breaks := []byte(`[{"break_punch_mode":"required"}]`)
-	mustExec(`INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot) VALUES ($1, $2, DATE '2026-11-20', 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $3, $4, TIMESTAMPTZ '2026-11-20 08:00:00+00', TIMESTAMPTZ '2026-11-20 17:00:00+00', $5::jsonb)`, segmentID, employmentID, templateID, versionID, breaks)
+	tx, revisionID := beginAttendanceRevision(t, ctx, pool, employmentID, versionID)
+	if _, err := tx.Exec(ctx, `INSERT INTO work_segments (id, employment_id, date, sort_order, scheduled_start, scheduled_end, segment_type, segment_status, compensation_rate, gap_compensation_before, gap_compensation_rate_before, source, source_detail, generation_metadata, template_id, selected_shift_version_id, scheduled_start_at, scheduled_end_at, breaks_snapshot, schedule_revision_id) VALUES ($1, $2, DATE '2026-11-20', 0, '08:00', '17:00', 'work', 'scheduled', 1, 'unpaid', 0, 'manual', '{}'::jsonb, '{}'::jsonb, $3, $4, TIMESTAMPTZ '2026-11-20 08:00:00+00', TIMESTAMPTZ '2026-11-20 17:00:00+00', $5::jsonb, $6)`, segmentID, employmentID, templateID, versionID, breaks, revisionID); err != nil {
+		t.Fatalf("insert required break segment: %v", err)
+	}
+	publishAttendanceRevision(t, ctx, tx, revisionID)
 
 	repo := AttendanceRepository{DB: pool}
 	if _, err := repo.ESSAttendanceAction(ctx, employeeID, "work_in", nil, "required-break-in", time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)); err != nil {

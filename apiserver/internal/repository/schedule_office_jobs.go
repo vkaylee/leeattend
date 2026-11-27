@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -13,7 +14,10 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
 )
 
-var ErrScheduleOfficePublisherUnavailable = errors.New("schedule office publisher is unavailable")
+var (
+	ErrScheduleOfficePublisherUnavailable = errors.New("schedule office publisher is unavailable")
+	ErrScheduleOfficeNotFutureDate        = errors.New("schedule office auto-publication only permits strictly future local dates")
+)
 
 type ScheduleOfficeCoverageCandidate struct {
 	ApprovalInstanceID uuid.UUID
@@ -33,6 +37,13 @@ type ScheduleOfficeProducer struct {
 	Source ScheduleOfficeCoverageSource
 	Shadow func(context.Context, uuid.UUID, time.Time, time.Time) (ScheduleShadowRunResult, error)
 	Now    func() time.Time
+	Logger *slog.Logger
+}
+
+func (p ScheduleOfficeProducer) logWarn(msg string, args ...any) {
+	if p.Logger != nil {
+		p.Logger.Warn(msg, args...)
+	}
 }
 
 func (p ScheduleOfficeProducer) Scan(ctx context.Context) (int, error) {
@@ -48,21 +59,25 @@ func (p ScheduleOfficeProducer) Scan(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	created := 0
+	var errs []error
 	for _, employerID := range employers {
 		if p.Shadow != nil {
 			shadowStart := now.AddDate(0, 0, -1)
 			shadowEnd := now.AddDate(0, 1, 0)
 			if _, err := p.Shadow(ctx, employerID, shadowStart, shadowEnd); err != nil {
-				return created, err
+				p.logWarn("schedule office shadow comparison failed; continuing enqueue", "employer_id", employerID, "error", err)
+				errs = append(errs, fmt.Errorf("employer %s shadow: %w", employerID, err))
 			}
 		}
 		count, err := p.scanEmployer(ctx, employerID, now)
 		if err != nil {
-			return created, err
+			p.logWarn("schedule office employer scan failed; continuing remaining employers", "employer_id", employerID, "error", err)
+			errs = append(errs, fmt.Errorf("employer %s scan: %w", employerID, err))
+			continue
 		}
 		created += count
 	}
-	return created, nil
+	return created, errors.Join(errs...)
 }
 
 func (p ScheduleOfficeProducer) scanEmployer(ctx context.Context, employerID uuid.UUID, now time.Time) (int, error) {
@@ -97,14 +112,48 @@ func (p ScheduleOfficeProducer) scanEmployer(ctx context.Context, employerID uui
 	return created, err
 }
 
+// horizon returns the broad UTC candidate window spanning all valid IANA timezones
+// (UTC-12 through UTC+14): starting at UTC today and ending at the end of the next
+// calendar month in UTC+14 (so positive-offset month-end transitions include the
+// new next month). Per-employment local date filtering enforces
+// local_today(tz) < business_date <= end_of_next_month(local_today(tz)).
 func horizon(now time.Time) (time.Time, time.Time) {
-	local := now.UTC()
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
-	end := time.Date(local.Year(), local.Month()+2, 0, 0, 0, 0, 0, time.UTC)
+	utc := now.UTC()
+	start := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+	farEast := utc.Add(14 * time.Hour)
+	end := time.Date(farEast.Year(), farEast.Month()+2, 0, 0, 0, 0, 0, time.UTC)
 	return start, end
 }
 
-type ApprovedScheduleOfficePolicySource struct{}
+func isWithinLocalFutureHorizon(businessDate, timezone string, now time.Time) (bool, error) {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return false, err
+	}
+	localNow := now.In(loc)
+	localToday := localNow.Format("2006-01-02")
+	localEnd := time.Date(localNow.Year(), localNow.Month()+2, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	return businessDate > localToday && businessDate <= localEnd, nil
+}
+
+func isStrictlyFutureLocalDate(businessDate, timezone string, now time.Time) (bool, error) {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return false, err
+	}
+	return businessDate > now.In(loc).Format("2006-01-02"), nil
+}
+
+type ApprovedScheduleOfficePolicySource struct {
+	Now func() time.Time
+}
+
+func (s ApprovedScheduleOfficePolicySource) currentTime() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
 
 func (ApprovedScheduleOfficePolicySource) ApprovedEmployers(ctx context.Context, db DBTX, now time.Time) ([]uuid.UUID, error) {
 	_, horizonEnd := horizon(now)
@@ -131,8 +180,16 @@ func (ApprovedScheduleOfficePolicySource) ApprovedEmployers(ctx context.Context,
 	return result, rows.Err()
 }
 
-func (ApprovedScheduleOfficePolicySource) Coverage(ctx context.Context, db DBTX, employerID uuid.UUID, start, end time.Time) ([]ScheduleOfficeCoverageCandidate, error) {
-	rows, err := db.Query(ctx, `SELECT p.approval_instance_id, e.employer_id, e.id, days.day::text, 'office'
+func (s ApprovedScheduleOfficePolicySource) Coverage(ctx context.Context, db DBTX, employerID uuid.UUID, start, end time.Time) ([]ScheduleOfficeCoverageCandidate, error) {
+	now := s.currentTime()
+	rows, err := db.Query(ctx, `SELECT p.approval_instance_id, e.employer_id, e.id, days.day::date::text, 'office',
+			COALESCE((SELECT l.timezone FROM work_locations l
+				WHERE l.id = COALESCE((SELECT ea.host_location_id FROM employment_location_assignments ea
+					WHERE ea.employment_id = e.id AND ea.status = 'active'
+					  AND ea.start_date <= days.day::date
+					  AND (ea.end_date IS NULL OR ea.end_date >= days.day::date)
+					ORDER BY ea.start_date DESC LIMIT 1), e.primary_location_id)
+				AND l.status = 'active'), 'UTC') AS effective_tz
 		FROM schedule_office_policies p
 		JOIN approval_workflow_instances i ON i.id = p.approval_instance_id
 		JOIN employment_segments e ON e.employer_id = p.employer_id AND e.deleted_at IS NULL
@@ -152,8 +209,19 @@ func (ApprovedScheduleOfficePolicySource) Coverage(ctx context.Context, db DBTX,
 	result := make([]ScheduleOfficeCoverageCandidate, 0)
 	for rows.Next() {
 		var candidate ScheduleOfficeCoverageCandidate
-		if err := rows.Scan(&candidate.ApprovalInstanceID, &candidate.EmployerID, &candidate.EmploymentID, &candidate.BusinessDate, &candidate.Mode); err != nil {
+		var effectiveTZ string
+		if err := rows.Scan(&candidate.ApprovalInstanceID, &candidate.EmployerID, &candidate.EmploymentID, &candidate.BusinessDate, &candidate.Mode, &effectiveTZ); err != nil {
 			return nil, err
+		}
+		if strings.TrimSpace(effectiveTZ) == "" {
+			effectiveTZ = "UTC"
+		}
+		isFuture, err := isWithinLocalFutureHorizon(candidate.BusinessDate, effectiveTZ, now)
+		if err != nil {
+			return nil, fmt.Errorf("schedule office invalid location timezone: %w", err)
+		}
+		if !isFuture {
+			continue
 		}
 		result = append(result, candidate)
 	}
@@ -211,4 +279,14 @@ func (p ScheduleOfficePublisher) PublishScheduleOffice(ctx context.Context, payl
 		return "", ErrScheduleOfficePublisherUnavailable
 	}
 	return p.Publisher.PublishSystemScheduleOffice(ctx, payload, jobID)
+}
+
+func (p ScheduleOfficePublisher) PublishScheduleOfficeFenced(ctx context.Context, payload []byte, jobID, leaseToken string) (string, error) {
+	fenced, ok := p.Publisher.(interface {
+		PublishSystemScheduleOfficeFenced(context.Context, []byte, string, string) (string, error)
+	})
+	if !ok {
+		return "", ErrScheduleOfficePublisherUnavailable
+	}
+	return fenced.PublishSystemScheduleOfficeFenced(ctx, payload, jobID, leaseToken)
 }

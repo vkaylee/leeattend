@@ -47,8 +47,8 @@ func TestIntegrationLoadScheduledWorkdayCountsUsesCanonicalWorkSegments(t *testi
 		t.Fatalf("load batch period inputs: %v", err)
 	}
 	counts := bundles[employmentID].Input.ScheduledWorkdayCounts
-	if len(counts) != 2 || counts["2026-01-05"] != 1 || counts["2026-01-06"] != 1 {
-		t.Fatalf("unexpected scheduled workday counts: %#v", counts)
+	if len(counts) != 0 {
+		t.Fatalf("unlinked segments must not count as official scheduled workdays: %#v", counts)
 	}
 	if _, exists := counts["2026-01-07"]; exists {
 		t.Fatalf("cancelled work segment must not count: %#v", counts)
@@ -118,7 +118,7 @@ func TestIntegrationLoadScheduledWorkdayCountsIgnoresSupersededAndLegacyOnOffici
 		t.Fatalf("2026-01-11 scheduled workday count = %d, want 1", got)
 	}
 	if got := input.CompletedShiftCounts["2026-01-11"]; got != 1 {
-		t.Fatalf("2026-01-11 completed shift count = %d, want 1 (superseded segment must be excluded)", got)
+		t.Fatalf("2026-01-11 completed shift count = %d, want 1 (preserve completed historical work)", got)
 	}
 	if _, exists := input.ScheduledWorkdayCounts["2026-01-12"]; exists {
 		t.Fatalf("draft revision segment must not count: %#v", input.ScheduledWorkdayCounts)
