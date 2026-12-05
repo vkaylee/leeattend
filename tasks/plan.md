@@ -929,3 +929,282 @@ Run focused unit/component tests first, then locale parity, typecheck, lint, bui
 ## Non-goals
 
 No backend redesign, interval CRUD flow, new dependency, schedule lifecycle change, or attendance policy change.
+
+---
+
+# LeeDevKit compatibility optimization — LDK
+
+**Status:** Local LDK-1..7 verification complete, including full Go/web suite and uncached API regression. LDK-3.3, Checkpoint B and final overall checkpoint remain pending authorized remote CI evidence; S-1 remains separate/unresolved.
+
+**Date:** 2026-12-05
+
+## Context and baseline
+
+Unify local and CI verification against globally installed LeeDevKit 0.22.0 with minimal changes. Do not modify external DevKit sources, application behavior, API contracts, database schema, or production deployment.
+
+Prior audit evidence, not newly executed planning verification:
+
+- `leedevkit doctor`: passed.
+- `./scripts/_compose-validate.sh`: production/development/test/CI configuration passed.
+- `leedevkit test all --json --quiet`: exit 0, `full_regression: true`, all three phases passed in approximately 7m13s.
+- Go unit: 1,073 tests; tagged integration: 1,184 tests; web unit: 2,922 tests.
+- E2E: 59 passed, **17 skipped**. ESLint: **317 warnings, 0 errors**.
+- Full-suite success does not prove repository-specific static analysis, vulnerability, generated-code, or race gates executed.
+
+Existing plans and unfinished checklists remain unchanged. This section and the matching `LDK-*` checklist are separate work.
+
+## Rule IDs and decisions
+
+- `ai-agent-governance.md §4/§6/§7`: preserve scope, discover verification, report evidence and limitations.
+- `configuration-management.md §1`: fail closed; keep credentials out of tracked files and artifacts.
+- `supply-chain-security.md §3`: pin reviewed build inputs and verify origin/integrity.
+- `development-workflow.md §1`, `testing-standards.md`: regression checks plus full integration verification.
+- `change-management.md §1`: separate authority for irreversible and outward-facing operations.
+
+Keep 0.22.0 as reviewed CI baseline. Do not run bulk `init`, `update`, or `doctor --fix`. Use scoped `[test.gates.lint-api]` and `[test.gates.unit-api]`, not `[quality.go]`, which replaces defaults. Preserve working `int-api` setup/env/required-env and coverage gates.
+
+Reuse `scripts/_go-gates.sh`, `scripts/verify-go-gates.sh`, and `scripts/_compose-validate.sh`. Extract one container-local lint helper only if necessary; never invoke a Compose-starting wrapper inside a DevKit gate.
+
+Keep exclusive locking for shared test caches. Externalizing caches alone is unsafe because frontend `node_modules`, shared data, and reports also share writable paths. Do not prune/delete volumes or change ownership. No parallel execution feature in this iteration.
+
+Do not bulk-fix 317 warnings or remove 17 E2E skips to claim improvement. Classify skips and report actual coverage. No commits, pushes, release dispatches, image publication, or production operations without separate authority.
+
+## Dependency graph
+
+```text
+LDK-0: preserve baseline and append planning records
+  ├─ LDK-1: shared Go gate chain
+  │    └─ LDK-2: isolated false-green regression checks
+  │         └─ LDK-3: PR/manual CI uses pinned global CLI
+  │              └─ LDK-4: release verification reuses contract
+  └─ LDK-5: document and verify serial isolation
+LDK-1..5: LDK-6 context/documentation alignment
+LDK-1..6: LDK-7 final regression and evidence
+S-1: separately authorized credential/addon follow-up
+```
+
+## Vertical tasks
+
+### LDK-0 — Preserve planning records (S: 2 files)
+
+**Files:** `tasks/plan.md`, `tasks/todo.md`.
+
+Append namespaced plan/checklist without overwriting existing work. Record baseline, rule IDs, dependencies, and execution boundaries.
+
+**Acceptance:** old content and checkbox states remain intact; all planned work has acceptance and verification.
+
+**Verification:** inspect append-only diff; no runtime tests needed for planning-only documentation.
+
+**Dependencies:** approved plan.
+
+### LDK-1 — Shared Go verification path (M: at most 3 files)
+
+**Files:** `leedevkit.toml`, `scripts/_go-gates.sh`, one container-local helper under `scripts/` if needed.
+
+Connect lint to existing fmt/vet/staticcheck/golangci/govulncheck/module/generated checks; preserve new-findings policy and explicit baseline-ref handling. Unit command uses `go test -json -race -cover ./...`. Preserve supported flags or reject unsupported combinations clearly. Reuse one check chain; no nested Compose.
+
+Keep integration migrations on disposable DevKit stack. Retained wrapper integration delegates safely instead of force-dropping databases or running implicit `gofmt -w`. Check mode must not mutate source.
+
+**Acceptance:** required checks fail closed for missing tools/refs or findings; unit JSON/counts/exit semantics remain accurate; integration and coverage remain configured.
+
+**Verification:** focused CLI lint/unit/API integration; seeded failure and parser validation via LDK-2; inspect source changes and command evidence. Do not substitute a wrapper success message for actual check outcomes.
+
+**Dependencies:** LDK-0.
+
+### LDK-2 — Isolated false-green regression (S/M: at most 2 files)
+
+**Files:** `scripts/verify-go-gates.sh`, LDK-1 helper if needed.
+
+Move seeded format/vet/staticcheck/race cases into disposable fixtures, never user checkout. Assert matching diagnostic and nonzero exit, not any failure. Missing tool/ref/startup/timeout must not count as successful violation detection.
+
+**Acceptance:** clean fixture passes; each seeded violation fails its intended check; cleanup touches only fixture-owned paths.
+
+**Verification:** run regression through appropriate hermetic environment; verify clean re-run, diagnostic attribution, and no seeded checkout artifacts.
+
+**Dependencies:** LDK-1.
+
+### Checkpoint A
+
+Review gate parity, JSON correctness, integration safety, and seeded evidence. If stronger checks reveal existing vulnerabilities/toolchain/lint failures, stop and report; do not weaken checks or expand dependency upgrades silently.
+
+### LDK-3 — PR/manual CI uses common CLI (M: at most 3 files)
+
+**Files:** `.github/workflows/go-gates.yml`, `.github/workflows/manual-tests.yml`, one reusable composite installer action if needed.
+
+Use global CLI pinned to 0.22.0 from verified official release with reviewed integrity/trust anchor. Discover supported installation recipe; do not guess artifact URLs or use uncontrolled latest/curl-pipe-shell. Missing verified artifact is a blocker.
+
+Build Go gate image from `.compose/go/Dockerfile` with Compose-compatible tag, not nonexistent production `target: test`. Remove ineffective duplicate cross-runner image builds only after checking actual cache/artifact reuse. Preserve useful build caching.
+
+Map manual all/API/web/integration inputs correctly; pattern and timeout must apply or be rejected explicitly. Ensure sufficient Git history/base ref, real integration coverage, and failure log upload. Replace separate PR wrapper chain with LDK-1 path.
+
+**Acceptance:** no absent `./leedevkit` dependency or nonexistent Go test stage; PR/manual use same required checks as local; invalid inputs cannot silently succeed.
+
+**Verification:** YAML/command review, then non-deploy CI run when publishing changes is authorized. Test valid/invalid inputs and failure propagation; YAML validation alone is not evidence CI passed.
+
+**Dependencies:** LDK-2.
+
+### LDK-4 — Release verification alignment (S/M: 1–2 files)
+
+**Files:** `.github/workflows/release.yml`, shared action from LDK-3 if needed.
+
+Reuse pinned CLI and proper test image. Replace stale infra target with existing Compose validation and applicable checks. Avoid redundant verification in same job; keep required gates and existing production build/deploy authority unchanged.
+
+**Acceptance:** build/push/deploy depend on full verification; obsolete launcher/stage references gone; no reduction in production protection.
+
+**Verification:** workflow dependency/command review and equivalent checks in non-deploy CI. **Do not dispatch release workflow to test it**: downstream jobs publish images/deploy. Report production execution as untested.
+
+**Dependencies:** LDK-3.
+
+### LDK-5 — Safe serial test lifecycle (S: at most 2 files)
+
+**Files:** `.compose/docker-compose.test.yml`, relevant existing operational documentation if needed.
+
+Document intentional shared cache locking and upgrade condition. Keep test DB disposable/per-run, frontend writes protected, and dev DB untouched. Do not externalize caches alone or remove startup dependencies without contract evidence.
+
+**Acceptance:** second concurrent run reports locking instead of sharing writes; later sequential run succeeds; existing volumes/data remain intact.
+
+**Verification:** Compose validation; controlled overlap check separately from other verification, followed by sequential test. A blocked overlapping run is expected behavior, not a passing suite. Record timing without promising speedup.
+
+**Dependencies:** LDK-0.
+
+### Checkpoint B
+
+Pinned CLI available; no obsolete launcher/stage/target; non-deploy CI evidence distinguished from production execution; locking remains safe.
+
+### LDK-6 — Context and docs alignment (M: at most 4 files)
+
+**Files:** `AGENTS.md`, `README.md`, `docs/ai-context.md`, `tasks/compose-dependency-audit.md` if needed.
+
+Correct CLI commands/flags and tool-discovery rules without bulk rulebook replacement. Preserve PII controls, test-account rules, and five-role UI audit requirements. Remove mandatory tool names/question rituals conflicting with applicable governance.
+
+Document actual Go checks, mocked E2E boundary, skips/warnings, and dev command limitations. CLI 0.22.0 merges root+dev Compose while project dev file declares standalone: do not claim `dev up/restart/migrate` runtime compatibility or change production Compose merely to accommodate tooling.
+
+**Acceptance:** instructions match verified commands and scoped governance; no lost security/role policy; limitations remain explicit.
+
+**Verification:** CLI help/source comparison, stale-reference review in touched files, policy diff review. No browser audit needed because UI is unchanged.
+
+**Dependencies:** LDK-1, LDK-3, LDK-4, LDK-5.
+
+### LDK-7 — Full regression and evidence (S: 2 task sections)
+
+Run focused checks and isolated seeded regression, then `leedevkit test all --json --quiet` without skip flags. Inspect phase logs and actual gate execution. Classify E2E skips, report current warnings, and record timing as measurement rather than guaranteed optimization.
+
+**Acceptance:** required phases have no fail/blocked/skipped status; JSON/exit code accurately propagate failures; integration/race/security/generated checks have evidence; no unapproved secret/source/data changes.
+
+**Verification:** full suite and Compose validation, seeded-negative checks, scoped diff/artifact review. Explicitly list CI/deploy/dev commands not run and why; incomplete material verification remains incomplete.
+
+**Dependencies:** LDK-1 through LDK-6.
+
+## S-1 — Separately controlled security/reproducibility follow-up
+
+Tracked MCP Bearer credential requires owner-controlled revocation/rotation if active. Never print/copy credential, test remote validity without permission, or rewrite history. Move tracked config to supported secret reference only after confirming launcher support; do not assume JSON args perform shell expansion. Missing secret must fail closed. Load `update-config` before editing settings files if applicable.
+
+Addon `main` is not reproducible merely because lock contains SHA. Pin only a verified ref supported by installer; do not assume `clone --branch` accepts arbitrary commit SHA. Unverified immutable ref remains a documented limitation, not a fabricated pin.
+
+**Acceptance:** no credential literal in tracked configuration, secret-safe missing/present checks, owner confirmation of rotation when needed. Addon pinning and external fetches require separately scoped implementation authority.
+
+## Final checkpoint
+
+- Local and CI use same required checks with accurate JSON and nonzero failure propagation.
+- Full integration executes; E2E skips/warnings remain explicit.
+- No external DevKit modifications, volume deletion, production operation, unauthorized publication, or credential exposure.
+- Existing plans/todos preserved; LDK checklist reflects actual evidence, not intended work.
+- Planning-only deliverable does not authorize marking implementation tasks complete.
+
+## LDK-1 initial execution evidence — 2026-12-05
+
+Historical checkpoint below records the first blocked run; continuation evidence follows.
+
+Branch: `chore/leedevkit-gate-parity`. No commit, push, deployment, external DevKit edit, or application-source change.
+
+Implemented scoped lint/unit overrides, container-local lint helper, and compatibility wrapper delegation to disposable CLI lifecycle. Removed wrapper-owned database force-drop and implicit integration formatting. Unsupported scoped/format/test-pattern flags fail before execution; CLI `--pattern` explicitly rejects custom unit gates.
+
+Runnable contract: `bash scripts/tests/test_go_gate_contract.sh`. Fixture-tools checks passed; helper absence and untracked-file skip were reproduced failing before fixes. ShellCheck and `git diff --check` passed. This fixture does not replace real seeded tool verification in LDK-2.
+
+`leedevkit test api --lint-only --json --quiet` failed correctly, exit 1, at existing `apiserver/internal/repository/schedules.go:74`: `func primaryShiftInterval is unused (U1000)`. Evidence: `.test_logs/infra-1822397823/go-linting.log:35`. Only definition found; application source unchanged. Staticcheck runs before remaining golangci/vulnerability/module/generated checks, so those checks are not yet verified.
+
+Checkpoint A blocks scope expansion. Do not mark LDK-1 complete or begin LDK-2/CI changes until baseline finding is dispositioned. Full regression run was started: custom race-unit log shows 1,073 tests passed without failure; tagged integration shows 1,184 passed; web unit shows 2,922 passed. Full regression finished with exit 1, `full_regression: false`: Unit and Integration phases passed; Linting failed on the same U1000 at `.test_logs/infra-1175604665/go-linting.log:35`. E2E remained 59 passed/17 skipped. Multi-target lint short-circuited at Go failure, so web lint/typecheck/i18n were not rerun. JSON failure propagation is verified; full regression is not passing. Source review caught an untracked-Go-file scan gap; fixture reproduced it and helper now requires a full golangci scan while Go files remain untracked. Follow-up read-only review found no remaining issue in that correction.
+
+## LDK-1/LDK-2 continuation — 2026-12-05
+
+User requested continuation after U1000 blocker. Removed only unused `primaryShiftInterval` (seven lines), after repository-wide literal search found definition only. Focused complete Go lint now passed, exit 0: `.test_logs/infra-3753503298/go-linting.log`. Vet/staticcheck/golangci new-findings/govulncheck/module verification executed; govulncheck reported no vulnerabilities. SQLC check not applicable: no sqlc.yaml/sqlc.json in module; generated OpenAPI freshness remains separate CI work.
+
+Replaced `scripts/verify-go-gates.sh` checkout mutations with container-local disposable module. Real vet/staticcheck/race seeds require nonzero exit and matching diagnostics; format checks assert expected filename. Clean fixture runs before/after seeds. Initial real-tool run passed all seeds; latest version additionally has a passing TestValue baseline and rejects unexpected wrapper arguments, also verified successfully. Read-only review found no verified fixture-safety/false-positive issue.
+
+Full regression after cleanup **passed**: `leedevkit test all --json --quiet`, exit 0, `full_regression: true`; Unit/Integration/Linting durations 152.03s/144.36s/137.26s (433.65s total). Race unit 1,073; tagged integration 1,184; web unit 2,922; E2E 59 pass/17 skip. Full Go lint passed (`.test_logs/infra-883210019/go-linting.log`); web lint retained 317 warnings/0 errors, typecheck and locale parity passed (`.test_logs/infra-1355185701/web-linting.log`).
+
+Latest real-tool seeded verifier rerun passed with clean TestValue before/after seeds; unexpected wrapper arguments fail before container execution. API build passed via `leedevkit exec apiserver -- go build -o /tmp/leeattend-gate-build .`. ShellCheck, Compose validation, fixture contract and diff whitespace checks passed. **Checkpoint A complete**; CI tasks remain unstarted. No commit, push, deploy, secret changes, or external DevKit changes.
+
+E2E skips classified from `tests/responsive.spec.ts` and viewport manifest: mobile drawer and touch-control cases each skip six non-mobile projects (12); desktop-sidebar case skips five non-desktop projects (5). All 17 skips are viewport applicability, not newly disabled tests. No assertions or skip conditions changed.
+
+## LDK-3 execution — 2026-12-05
+
+Updated PR/manual workflows and added `.github/actions/setup-leedevkit/action.yml`. Official v0.22.0 archive fetched into new temporary directories; reviewed SHA-256 `96d91ca246df0b3a11372f55181b4a9f0289c4f7b6d7b95068879b80d5da58c0` is pinned before extraction/execution. Temporary installer verified launcher/core version 0.22.0 and project targets without touching global installation. CI executable lives in ephemeral runner temp and is added to PATH, not copied into repository.
+
+PR keeps existing gate job/name, shared lint (PR base SHA), race unit plus real DB integration, seeded verifier and always-upload logs. Manual replaces disconnected build/phase jobs with one runner and cached/loadable Go/web images; no nonexistent production `test` stage. Input target mapped to CLI aliases; non-empty unsupported filter rejected; bounded integer timeout enforced by GNU timeout with pipefail. Read-only token permissions explicit. Release workflow unchanged.
+
+Added `scripts/tests/test_ci_contract.py` (stdlib unittest + already-installed PyYAML), run hermetically: five tests pass, including shell syntax, target/timeout validation, command failure/timeout propagation, integration-only args and corrupt-download rejection before PATH activation. Contract failed before workflow changes. Installer ShellCheck, YAML parse, Compose validation, and diff whitespace checks pass. Read-only CI review found no verified issue after checking built-in i18n phase.
+
+Full `test all --build --json --quiet` using actual checksum-verified CLI **passed**, exit 0, `full_regression: true`, all three phases passed in 421.60s. Race unit 1,073, DB integration 1,184, web unit 2,922, E2E 59 pass/17 viewport skips. Go lint/vulnerability/module verification passed; web lint retained 317 warnings/0 errors, typecheck and locale parity passed. Logs: `.test_logs/infra-1536948672/go-unit-tests.log`, `infra-3814071973/go-integration-tests.log`, `infra-683818051/web-unit-tests.log`, `infra-2568129833/web-integration-tests.log`, `infra-914218703/go-linting.log`, `infra-645499139/web-linting.log` under `.test_logs/`. Manual shell blocks also passed ShellCheck after explicit timeout conditional cleanup; five final CI tests passed including timeout boundaries 1 and 7200.
+
+Remote Actions, GitHub cache service, PR events and image build-push action itself are not exercised locally; actionlint is unavailable. No push/dispatch/deploy authorized or performed. LDK-3 remains unverified in remote CI; do not mark all acceptance complete based on local evidence.
+
+## LDK-4 execution — 2026-12-05
+
+Release verification now uses one read-only-permission `test` job, shared pinned setup action, correct Go/web test image tags/cache, Compose validation, CI-contract tests, full suite and always-upload evidence. Removed disconnected prebuild/lint jobs, nonexistent Go production test stage, stale infra target and duplicate lint/i18n checks. Actual lint/i18n remains part of full suite. Production `build-push-backend` and `deploy-frontend` parsed job definitions exactly match HEAD; environment approvals/secrets/needs and runtime build contract unchanged.
+
+Expanded CI contract suite: release gate dependency/secrets/build-image invariants, bash syntax and failure-through-tee check. Initial contract failed against old workflow; final **seven tests passed** via `leedevkit exec apiserver -- python3 -I /workspace/scripts/tests/test_ci_contract.py`. ShellCheck, Compose validation, whitespace validation and read-only review passed.
+
+Executed only `Run full verification` shell extracted from release YAML, locally with checksum-verified 0.22.0 CLI. `.test_logs/release-report.json`: exit 0, `full_regression: true`, three phases passed in **411.09s**. Race unit 1,073; DB integration 1,184; web unit 2,922; E2E 59 pass/17 viewport skips; web lint 317 warnings/0 errors, typecheck and locale parity pass; Go vulnerability scan found none, modules verified.
+
+Logs: `.test_logs/infra-3051959877/go-unit-tests.log`, `infra-4148229113/go-integration-tests.log`, `infra-3780701967/web-unit-tests.log`, `infra-2204457426/web-integration-tests.log`, `infra-2928725266/go-linting.log`, `infra-3539002054/web-linting.log` under `.test_logs/`.
+
+No release dispatch, registry login/push, frontend deployment, token change, commit or push occurred. Remote Actions/action cache behavior and production jobs remain unexecuted; local evidence does not certify deployment readiness. LDK-5 isolation work is next.
+
+## LDK-5 execution — 2026-12-05
+
+Added comments only to test Compose explaining per-run test projects, tmpfs DB, intentional shared-cache locks, shared frontend/artifact writes, and prohibition on bypassing locking by externalizing caches alone. Added operating guidance to `tasks/compose-dependency-audit.md`, including that non-test `exec` does not establish test-session isolation and must not run shared writers concurrently.
+
+Parsed test Compose JSON compared against HEAD: identical runtime configuration. Production/dev Compose and MCP config unchanged. Existing Compose validator passed. No volume deletion/pruning, ownership changes, dev restart/migration, or global DevKit changes.
+
+Started real owning `leedevkit test all --json --quiet`. While active, contender `leedevkit test api --json --quiet` returned exit 2 with shared-volume contention diagnostic for `leeattend-test_bun-cache`. Expected refusal confirmed; not counted as a passing suite. Owning full regression passed exit 0, `full_regression: true`, three phases passed in 407.93s. After lock release, sequential full API suite passed exit 0, `full_regression: true`, three phases passed in 71.30s (1,073 race unit/1,184 integration tests). Both processes finished successfully; LDK-5.2 complete. Full frontend outcomes unchanged: 59 E2E pass/17 viewport skips, 317 lint warnings/0 errors, typecheck/i18n pass. Evidence and exact phase log paths recorded in `tasks/compose-dependency-audit.md`. Cache content not byte-compared; normal cache writes expected. No claim of live dev data audit; configured test volumes do not reference dev DB and no dev commands ran.
+
+## LDK-6 execution — 2026-12-05
+
+Aligned `AGENTS.md`, `README.md` and `docs/ai-context.md` with reviewed global CLI 0.22.0 and current harness discovery, without syncing global rulebooks or changing runtime configuration. Removed fixed tool/persona/question rituals and supreme-law wording; retained scoped authority, hermetic execution, applicable input/security controls, calm verification and incomplete status when required integration is unavailable. Existing task records retain applicable Rule IDs (`ai-agent-governance §4/§6/§7`, `testing-standards`, `change-management §1`). Separate pre-application policy review identified safeguards; final wording review approved them.
+
+Development-account/privacy/five-role/route-matrix/Playwright-reset block is byte-identical to HEAD, checked by hermetic Python assertion. Same check validates required roles, absence of stale tool mandates and existing Markdown link paths; exit 0, `/tmp/ldk6-doc-check.log:27`. CLI help/test help/targets/dev help/exec help and installed `cmd/leedevkit/dev.go`/pattern handling were inspected; diff whitespace passed. No new script or test framework added for prose-only changes.
+
+Coverage docs distinguish real Go DB integration from mock-backed browser UI/API/session/WebSocket tests and separate generated OpenAPI/TypeScript PR job from `test all`. Source/log evidence classifies all 17 E2E skips: mobile drawer on six non-mobile projects, touch controls on six non-mobile projects, desktop sidebar on five non-desktop projects. Recorded 317 warnings remain evidence, not a waiver. Browser audit not performed because UI is unchanged.
+
+Dev root+standalone Compose merge limitation documented without claiming runtime compatibility or modifying production Compose. No dev lifecycle/migration, remote Actions, release dispatch, publication/deploy, token change, commit or push. Docs-only slice has no application runtime behavior change, so no additional application test run for LDK-6; final seeded/full regression remains LDK-7. Remote CI evidence still blocks Checkpoint B and overall completion.
+
+## LDK-7 execution — 2026-12-05
+
+Focused checks passed: fixture gate contract, seven hermetic CI contracts, ShellCheck/bash syntax for changed gate scripts and installer/manual shell blocks, Compose validation, OpenAPI route contract (419 routes/308 paths). Real isolated verifier passed clean TestValue before/after format/vet/staticcheck/race seeds and required matching diagnostics; `/tmp/ldk7-seeded.log:27-33`. Generated TypeScript recreated with installed openapi-typescript 7.13.0 into owned container temp directory and compared byte-for-byte, passed; `/tmp/ldk7-generated.log:16`. Source checkout generated files remained unchanged. SQLC diff not applicable without module config.
+
+Read-only final gate/CI review found no actionable verified defects. Parsed production publish/deploy jobs match HEAD. Original pre-LDK task-file prefixes preserved byte-for-byte. Bounded credential-pattern scan on added diff and four new files found no match, without printing candidate values; not a whole-repository secret or PII audit and does not resolve S-1. Working-tree paths remain within approved gate/CI/docs/task scope; production/dev Compose, generated source and dependency manifests unchanged. No seed/report/secret artifacts added to Git; no new runtime code during final verification.
+
+Serial full `leedevkit test all --json --quiet` passed exit 0/full_regression true: all three required phases passed, zero failed/blocked/skipped phases, 410.60s (unit 134.74s/integration 133.71s/lint 142.15s); `/tmp/ldk7-full.json`, empty `/tmp/ldk7-full.stderr`. Web unit 2,922 pass; mock-backed E2E 59 pass/17 viewport-applicability skips (6+6+5); web lint 317 warnings/0 errors, tsc and i18n passed. Go lint reports 286 existing complexity findings (218 cyclop, 28 funlen, 40 gocognit); required new-findings scan 0 issues, govulncheck no vulnerabilities, modules verified. Go test events show unit 1,073/integration 1,184 pass/no fail or skip, but all 31 package summaries per phase were cached; this is cache reuse, not proof of fresh DB operations. After full run ended, `leedevkit exec apiserver -- go clean -testcache` invalidated only test-result cache (no build/module cache or volume deletion), followed by serial full `leedevkit test api --json --quiet`; **passed** exit 0/full_regression true/all three required phases passed in **85.93s**, `/tmp/ldk7-fresh-api.json`, empty stderr. Both Go phases freshly executed all 31 packages (zero cached summaries), 1,073 race-unit/1,184 tagged integration pass, no failed/skipped tests. Logs `.test_logs/infra-521204285/go-unit-tests.log`, `.test_logs/infra-3217174560/go-integration-tests.log`, `.test_logs/infra-1566506721/go-linting.log`; lint/vulnerability/module gates also passed again. Full-suite log paths recorded in matching LDK-7 todo evidence. Local LDK-7 verification complete; 14 modified tracked files and four new files all match approved scope, zero staged files, ignored runtime reports not tracked. No unqualified overall-completion claim: LDK-3.3/Checkpoint B/final checkpoint remain unchecked pending authorized remote CI evidence; dev merge compatibility and S-1 remain unresolved. No concurrent shared workspace/cache writer, remote CI/Actions/cache service run, actionlint (unavailable), dev up/restart/migrate, browser route-role audit (no UI change), release dispatch, image publication, production deploy, credential rotation/remote validity probe, Git history rewrite, volume deletion/pruning, external DevKit edit, commit or push. Remote CI evidence still required before overall completion.
+
+## S-1.2 execution — 2026-12-05
+
+Separate plan approved for fail-closed MCP secret delivery. Read configuration-management §Configuration Safety, data-governance §Data Handling, ai-agent-governance §4/§6/§7 and supply-chain-security §Build and External Services. Existing `.mcp.json` used unpinned npx mcp-remote and credential literal in argv. Sanitized structural reads only; no credential output/copy/probe. Source from installed mcp-remote 0.17.4 confirmed native placeholder expansion but missing/empty env does not fail closed, so placeholder replacement alone was rejected.
+
+Added `scripts/_kanban-mcp.sh` and one offline fake-npx test. Wrapper requires one HTTPS endpoint and valid nonempty inherited `KANBAN_AI_TOKEN`, rejects before npx with fixed error text, pins mcp-remote@0.17.4, passes literal header placeholder (not shell-expanded secret). `.mcp.json` changes only kanban-ai entry; unchanged endpoint and unrelated entries compared in memory against HEAD. Official harness documentation confirms `CLAUDE_PROJECT_DIR` in spawned environment, not cwd guarantee; config dispatch uses this variable with `bash -u`, verified from non-root cwd. No settings/permissions/global DevKit changes or auto token migration.
+
+Offline contract failed before wrapper, then passed missing/empty/malformed/CRLF/unresolved secret, argument/protocol rejection, exact argv and inherited dummy token assertions. ShellCheck/bash syntax passed after narrow SC2016 comments for intentional literals. Hermetic config/dispatch contract `/tmp/s1-config-contract.log:27` passed. Exact installed substitution function alone extracted into isolated Node vm; missing/empty/present dummy env expansion and log secrecy passed `/tmp/s1-interpolation.log:14`; no package import, native client launch or network involved. Full transport secrecy/auth remains untested; no claim token safe from privileged env readers. Final independent read-only security review found no actionable introduced defect; final offline contract, ShellCheck, bash syntax and whitespace checks passed.
+
+Docs updated with operator-provided environment requirement and remaining rotation/history/transitive limitations. Go/web runtime unchanged: no additional application suite; offline launcher behavior checks are applicable evidence. No real credential supplied, no reconnect, remote CI/deploy, rotation/revocation or Git history rewrite. Owner must rotate/revoke if active; original history remains. Addon still uses main, lock SHA alone not enforcement: installed skills manager clones --depth1 --branch, no immutable tag/ref verified. S-1.2 checked for local implementation; S-1.1/S-1.3 and overall remote-CI checkpoint remain open.
+
+## LDK-D1 dev CLI configuration blocker — 2026-12-05
+
+Read-only actual Compose renders reproduced configuration incompatibility, not merely missing runtime evidence. CLI 0.22.0 selects root followed by standalone dev; root-file-relative paths put API workspace in repo parent and web/Caddy paths outside repo. Production TLS/license/storage mounts merge into dev despite empty dev pooler mounts. With production example env render succeeds but wrong contract remains; with clean process env and --env-file /dev/null merged exit 1 for production-required inputs while standalone exit 0. Existing validator passes because it renders dev independently, not CLI merge.
+
+Only sanitized mount/build fields persisted under `/tmp/ldk-dev-merged-safe.json` and `/tmp/ldk-dev-standalone-safe.json`; no local .env/real secret values inspected, rendered environments saved, service changes or dev data access. Expanded evidence in `tasks/compose-dependency-audit.md` LDK-D1 and `docs/ai-context.md`. No production/dev Compose/global DevKit edits. Runtime solution requires separate decision/approval: supported DevKit file selection or minimal project-owned standalone wrapper; do not use real production inputs as workaround. No new script/application change or redundant suite run for this documentation-only investigation; whitespace checks apply. Remote CI, addon pin and owner rotation remain pending; no publication/deploy/reconnect.
+
+## LDK-D2 standalone dev wrapper — 2026-12-05
+
+Separate implementation plan approved. Added only `scripts/dev-compose.sh` and one offline fixture `scripts/tests/test_dev_contract.sh`; docs/LDK sections updated. Scope follows ai-agent-governance §4/§6/§7, configuration-management §Configuration Safety, testing-standards §Verification report, change-management §Review and Approval. Provider priority reused from validator; one absolute dev file plus explicit null env file. Operator-supplied confirmed project ending -dev, matching interpolation namespace; manual profiles disabled. No destructive/passthrough/migrate operations. Runtime `up` warning discloses dependency migrations/seeds; no runtime authorization inferred.
+
+Fixture RED before wrapper then GREEN. ShellCheck/bash syntax/whitespace passed; read-only review found fixture gaps subsequently fixed: exact ordered dispatch argv/call counts, assert COMPOSE_PROFILES actually unset, fake Docker plugin fallback/exit propagation, isolated PATH containing only whitelisted utility symlinks so host providers cannot be selected. Final follow-up review found no remaining actionable defect. Real clean-env wrapper config --quiet passed exit 0, empty stdout/stderr; no service/volume operation. Production/dev Compose and external DevKit unchanged. README/context/audit record limits: not proof of service readiness, DB migration or reuse of existing volumes. No application suite rerun because wrapper/provider contract is changed boundary; relevant fake integration plus real parser verification performed. No up/ps/logs/restart/migrate real operation, remote CI, rotation/probe, addon changes, commit/push/deploy or cleanup.

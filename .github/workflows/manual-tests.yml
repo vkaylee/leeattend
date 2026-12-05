@@ -1,197 +1,101 @@
-name: '🧪 Manual Test Suite'
+name: Manual Test Suite
 
 on:
   workflow_dispatch:
     inputs:
       test_target:
-        description: 'Test target to run'
+        description: Test target to run
         required: true
         default: '--all'
         type: choice
-        options:
-          - '--all'
-          - '--api'
-          - '--web'
-          - '--integration'
+        options: ['--all', '--api', '--web', '--integration']
       filter:
-        description: 'Specific test pattern (optional) e.g. "auth" or "attendance"'
+        description: Reserved; non-empty filters are rejected by custom Go and web gates
         required: false
         type: string
         default: ''
       timeout:
-        description: 'Global Timeout (seconds)'
+        description: Test-command timeout in seconds (1–7200; build has separate job limit)
         required: false
         type: string
         default: '1800'
 
+permissions:
+  contents: read
+
 env:
   DOCKER_BUILDKIT: 1
-  COMPOSE_DOCKER_CLI_BUILD: 1
 
 jobs:
-  # ============================================================================
-  # BUILD PHASE (Parallel)
-  # ============================================================================
-  build-api:
-    name: 🏗️ Build API Server
-    if: inputs.test_target == '--all' || inputs.test_target == '--api' || inputs.test_target == '--integration'
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ./apiserver/Dockerfile
-          target: test
-          push: false
-          cache-from: type=gha,scope=apiserver
-          cache-to: type=gha,mode=max,scope=apiserver
-
-
-  build-web:
-    name: 🏗️ Build Web Dashboard
-    if: inputs.test_target == '--all' || inputs.test_target == '--web'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          fetch-depth: 0
+      - name: Validate test selection
+        id: select
+        env:
+          TEST_TARGET: ${{ inputs.test_target }}
+          TEST_FILTER: ${{ inputs.filter }}
+          TEST_TIMEOUT: ${{ inputs.timeout }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -z "$TEST_FILTER" ]] || { printf 'Filters are unsupported by custom Go and web gates\n' >&2; exit 2; }
+          if [[ ! "$TEST_TIMEOUT" =~ ^[1-9][0-9]{0,3}$ ]] || (( TEST_TIMEOUT > 7200 )); then
+            printf 'Timeout must be an integer from 1 to 7200 seconds\n' >&2
+            exit 2
+          fi
+          integration=false
+          case "$TEST_TARGET" in
+            --all) target=all ;;
+            --api) target=api ;;
+            --web) target=web ;;
+            --integration) target=api; integration=true ;;
+            *) printf 'Unsupported test target\n' >&2; exit 2 ;;
+          esac
+          printf 'target=%s\nintegration=%s\ntimeout=%s\n' "$target" "$integration" "$TEST_TIMEOUT" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-leedevkit
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v5
-        with:
-          context: ./webdashboard
-          target: test
-          push: false
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-
-  # ============================================================================
-  # API PIPELINE (Lint -> Unit -> Integration)
-  # ============================================================================
-  lint-api:
-    name: 🧹 Lint API
-    needs: [build-api]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Images
+      - name: Build pinned Go gate image
+        if: steps.select.outputs.target != 'web'
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ./apiserver/Dockerfile
-          target: test
+          context: .compose/go
+          file: .compose/go/Dockerfile
+          tags: localhost/leeattend-test_go
           load: true
-          cache-from: type=gha,scope=apiserver
-      - name: Run Lint
-        run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test api --lint-only
-
-  unit-api:
-    name: 🧪 Unit Test API
-    needs: [lint-api]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Images
+          cache-from: type=gha,scope=go-gates
+          cache-to: type=gha,mode=max,scope=go-gates
+      - name: Build web test image
+        if: steps.select.outputs.target != 'api'
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ./apiserver/Dockerfile
+          context: webdashboard
           target: test
+          tags: localhost/leeattend-test_bun_init,localhost/leeattend-test_webdashboard
           load: true
-          cache-from: type=gha,scope=apiserver
-      - name: Run Unit Tests
+          cache-from: type=gha,scope=web-tests
+          cache-to: type=gha,mode=max,scope=web-tests
+      - name: Run selected gates
+        env:
+          TEST_TARGET: ${{ steps.select.outputs.target }}
+          INTEGRATION_ONLY: ${{ steps.select.outputs.integration }}
+          TEST_TIMEOUT: ${{ steps.select.outputs.timeout }}
+        shell: bash
         run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test api --unit-only
-
-  integration-api:
-    name: 🔗 Integration Test API
-    needs: [unit-api]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Images
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: ./apiserver/Dockerfile
-          target: test
-          load: true
-          cache-from: type=gha,scope=apiserver
-      - name: Run Integration Tests
-        run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test api --e2e-only
-
-  # ============================================================================
-  # WEB PIPELINE (Lint -> Unit -> E2E)
-  # ============================================================================
-  lint-web:
-    name: 🧹 Lint Web Dashboard
-    needs: [build-web]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./webdashboard
-          target: test
-          load: true
-          cache-from: type=gha,scope=web
-      - name: Run Lint
-        run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test web --lint-only
-      - name: 🌐 Run i18n Reconcile Check
-        run: node scripts/locales/reconcile_locales.js
-
-  unit-web:
-    name: 🧪 Unit Test Web Dashboard
-    needs: [lint-web]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./webdashboard
-          target: test
-          load: true
-          cache-from: type=gha,scope=web
-      - name: Run Unit Tests
-        run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test web --unit-only
-
-  e2e-web:
-    name: 🎭 Playwright E2E Web
-    needs: [unit-web]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Load Pre-built Image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./webdashboard
-          target: test
-          load: true
-          cache-from: type=gha,scope=web
-      - name: Run E2E Tests
-        run: |
-          chmod +x leedevkit scripts/*.sh
-          ./leedevkit test web --e2e-only
-      - name: Upload Logs on Failure
-        if: failure()
+          set -euo pipefail
+          args=(test "$TEST_TARGET" --json --quiet)
+          if [[ "$INTEGRATION_ONLY" == true ]]; then args+=(--e2e-only); fi
+          mkdir -p .test_logs
+          timeout --signal=TERM --kill-after=30s "${TEST_TIMEOUT}s" leedevkit "${args[@]}" | tee .test_logs/manual-report.json
+      - name: Upload verification evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-test-logs
+          name: manual-test-evidence
           path: .test_logs/
-          retention-days: 5
+          if-no-files-found: warn
+          retention-days: 7

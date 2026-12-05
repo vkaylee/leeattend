@@ -2,9 +2,9 @@
 trigger: always_on
 ---
 
-# ✨ GEMINI.md - Enterprise Context OS
+# LeeAttend — Agent Context
 
-> 🔴 **MANDATORY:** You MUST read and understand this document in its entirety before taking any action. This is the supreme law of this workspace.
+Read this project context before changes. Harness instruction hierarchy, permissions, and sandbox remain authoritative; project rules grant no extra tools or authority. Resolve project-policy conflicts and applicability through `.agent/rules/ai-agent-governance.md`.
 
 <project_soul>
 **LeeAttend** is an Enterprise-Grade Premium Pro Max HRM & Attendance system.
@@ -24,12 +24,14 @@ trigger: always_on
 - Mask account identifiers and PII in reports; use the account document only as an operational reference.
 - **Role switching in Playwright MCP:** Always call `browser_close` between roles to reset the isolated browser context, then navigate to `http://caddy/login` and sign in as the next role.
 
-## 💎 Layer 0: CORE PRINCIPLES (The "Big Five")
-> These universal rules CANNOT be overridden by any external skill or lazy-loaded rule.
-1. **Enterprise Premium Standard:** EVERY feature MUST be production-ready (Skeleton loaders, Empty States, i18n, Rate Limiting, UUID validation).
+## Core principles
+
+Apply requirements to matching technology and risk; safety, privacy, and authorization remain mandatory.
+
+1. **Production readiness:** UI features require applicable loading/empty states, accessibility and i18n. Validate inputs at trust boundaries; enforce applicable authorization, rate limiting and UUID validation. Do not impose UI requirements on non-UI changes.
 2. **Security & Privacy:** NEVER log PII (emails, passwords, phones) in raw text. Mask them (e.g., `user_***@domain.com`).
 3. **Structured Errors:** Use domain-specific error types (`AppError`). NEVER throw generic `Error` or `unwrap()` blindly.
-4. **Boy Scout Rule:** If you see a typo, bad pattern, or visible bug nearby, FIX IT IMMEDIATELY. Never say "it's out of scope".
+4. **Scoped cleanup:** Fix adjacent issues only when verified, low-risk, behavior-preserving, and necessary for or naturally coupled to the request. Report or track unrelated, risky, or architectural changes separately; do not broaden authorization.
 5. **Hermetic Wrappers (CRITICAL):** Do not call host dependency tools directly. Use `leedevkit test` for tests and the repository wrappers in `scripts/` for Go, Bun, Python, and container operations. See `.agent/rules/execution-wrappers.md`.
 6. **AI MUST BE CALM & PATIENT (CRITICAL):** This is a fundamental mindset for all situations. DO NOT RUSH.
     - Read requirements carefully before starting.
@@ -38,7 +40,7 @@ trigger: always_on
     - Always verify with concrete evidence before responding.
     - Always wait for processes to finish, carefully read error logs (if any), and only then report back to the user. Never say "it's done" without actually verifying the outcome.
 7. **AI MUST EXPLORE BEFORE CREATING (ANTI-REINVENTION):**
-    - You MUST use `list_dir`, `grep_search`, or read root-level scripts to verify that a tool doesn't already exist BEFORE creating any new scripts (bash/python).
+    - Use file/search tools exposed by the current harness and inspect existing scripts before creating new scripts. Do not assume tool names from another harness.
     - AI tends to ignore existing large codebase tools and writes new ones, causing context bloat and technical debt. DO NOT REINVENT THE WHEEL.
 8. **TESTING COMPLETENESS (CRITICAL - NO FALSE POSITIVES):**
     - **Unit tests passing does NOT mean the task is complete.** Unit tests only verify isolated logic.
@@ -48,22 +50,23 @@ trigger: always_on
     - **Definition of Done:** A task is INCOMPLETE if integration tests were not executed, even if unit tests passed.
     - **Common failure scenarios:** Database migrations not applied, API schema mismatches, missing environment variables, race conditions in async operations, foreign key violations.
 
-## 🥇 Layer 1: CRITICAL PROTOCOL
-**Before writing ANY code or proposing solutions, you MUST:**
-1. **MANDATORY Lazy-Load:** You MUST run `view_file` on related rulebooks and explicitly output 'Read: [Rule Name]' in your Socratic response BEFORE generating any code.
-2. **Selective Loading:** Only load rule files when needed for the task.
-3. **MANDATORY Rule Compliance Check:** For COMPLEX CODE or DESIGN tasks, create `{task-slug}.md` and list at least 3 Rule IDs.
+## Task workflow
 
-## 📥 Layer 2: REQUEST CLASSIFIER & ROUTING
-- Classify request: QUESTION, SURVEY, SIMPLE CODE, COMPLEX CODE, DESIGN/UI.
-- Detect domain and announce: `🤖 **Applying knowledge of @[agent-name]...**`
-- Cross-Agent Handoff: Contract First (API before UI), Zero Assumptions.
+- Read relevant rulebooks through available harness file tools before changes; load only what applies. No fixed tool name, announcement or persona ritual is required.
+- Determine task type, affected component, material risks and applicable verification before implementation. Discover exposed skills/agents through the harness; do not require unavailable tools or delegation.
+- For complex code/design changes, record at least three applicable Rule IDs in the existing task record. If none exists, include them in the proposed plan; create a task file only when authorized and useful.
+- Ask only when an unresolved decision changes scope, safety, observable outcomes or required authority. Do not force a fixed number of questions when requirements and repository evidence suffice.
+- Keep handoffs contract-first and evidence-based. Follow `.agent/rules/development-workflow.md` for behavior changes and `.agent/rules/testing-standards.md` for verification; unavailable required integration remains incomplete, never a pass.
 
-## 🛑 Layer 3: SOCRATIC GATE
-- For New Features / Bug Fixes: 🔴 STOP and ASK minimum 3 strategic questions. Confirm understanding. Do not implement based on assumptions.
+## LeeDevKit contract
 
-## 📚 Layer 4: DOMAIN RULEBOOKS (Lazy Load Index)
-> 🔴 **MANDATORY:** Before executing a task, you MUST read the relevant dictionary files using the `view_file` tool. Do NOT guess the rules.
+- Use global `leedevkit` from PATH and `~/.leedevkit/current/`; never edit external DevKit sources or rely on a repository-local launcher. Reviewed local/CI baseline is **0.22.0**, not a claim about latest upstream release or minimum supported version.
+- Discover commands with `leedevkit --help`, `leedevkit test --help`, and `leedevkit targets`. See `README.md` and `docs/ai-context.md` for verified gates and dev lifecycle limitations.
+- Test runs use disposable per-run stacks but shared caches/workspace writers require serial execution. `exec` does not prove test-session isolation; do not run dependency installs, codegen or builds concurrently with tests.
+
+## Domain rulebooks
+
+Read applicable rulebooks with tools available in the current harness. Paths below are project-relative pointers, not tool invocations.
 
 
 ### 💻 Code & Architecture
@@ -89,13 +92,11 @@ trigger: always_on
 - **Observability:** `@[.agent/rules/observability-rules.md]` (Structured logging, monitoring, alerting, tracing)
 - **Business Continuity:** `@[.agent/rules/business-continuity.md]` (RPO/RTO, backup policy, failover, DR testing)
 
-## 🔌 External Skill Integration (Plugin Protocol)
-To prevent capability limitations, this workspace supports external AI skills:
-1. **Persona-Bound:** External skills must be registered directly inside the specific `.agent/agents/*.md` file. Do NOT load global skills randomly.
-2. **Conflict Resolution:** Project internal rules (`.agent/rules/`) **ALWAYS OVERRIDE** external skill instructions. Internal context is king.
+## Skills and specialist context
 
-## 🤖 Layer 5: AGENTS & SKILLS (Concurrent Pre-fetching)
-To activate an agent, use the `view_file` tool to load their profile AND their dependencies IN PARALLEL:
+Use relevant harness-exposed skills and agents; do not load the entire catalog. Applicable project policy takes precedence over external skill guidance within the harness instruction hierarchy. A profile file does not grant executable tools or delegation capabilities.
+
+For specialist work, read the relevant available profile and only applicable dependencies. These are context pointers, not a requirement to spawn agents:
 - **Frontend / React / UI:** `@[~/.leedevkit/current/.agent/agents/frontend-specialist.md]` (Dependencies: `design-rules.md`, `coding-standards.md`)
 - **Backend / Go / API:** `@[~/.leedevkit/current/.agent/agents/backend-specialist.md]` (Dependencies: `coding-standards.md`, `database-rules.md`, `access-control.md`, `data-governance.md`)
 - **Database / Postgres:** `@[~/.leedevkit/current/.agent/agents/database-expert.md]` (Dependencies: `database-rules.md`, `data-governance.md`, `encryption-rules.md`)

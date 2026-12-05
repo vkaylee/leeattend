@@ -1,0 +1,23 @@
+name: Set up pinned LeeDevKit
+description: Install reviewed LeeDevKit 0.22.0 on the ephemeral Linux x64 runner PATH.
+runs:
+  using: composite
+  steps:
+    - name: Verify and provision release
+      shell: bash
+      run: |
+        set -euo pipefail
+        [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || { printf 'Unsupported CI platform\n' >&2; exit 2; }
+        stage="$(mktemp -d "${RUNNER_TEMP}/leedevkit-release.XXXXXX")"
+        archive="$stage/leedevkit-0.22.0.tar.gz"
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+          --connect-timeout 15 --max-time 180 \
+          https://github.com/vkaylee/leedevkit/releases/download/v0.22.0/leedevkit-0.22.0.tar.gz \
+          --output "$archive"
+        # Reviewed official v0.22.0 archive digest; never trust a moving checksum at run time.
+        printf '%s  %s\n' 96d91ca246df0b3a11372f55181b4a9f0289c4f7b6d7b95068879b80d5da58c0 "$archive" | sha256sum --check
+        tar -xzf "$archive" -C "$stage"
+        cli="$stage/leedevkit-0.22.0/bin/leedevkit"
+        [[ "$("$cli" version)" == 0.22.0 ]]
+        [[ "$("$stage/leedevkit-0.22.0/bin/go/leedevkit-go-linux-amd64" version)" == 0.22.0 ]]
+        printf '%s\n' "$stage/leedevkit-0.22.0/bin" >> "$GITHUB_PATH"

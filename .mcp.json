@@ -9,16 +9,18 @@
     },
     "playwright": {
       "command": "leedevkit",
-      "args": ["mcp", "playwright"]
+      "args": [
+        "mcp",
+        "playwright"
+      ]
     },
     "kanban-ai": {
-      "command": "npx",
+      "command": "bash",
       "args": [
-        "-y",
-        "mcp-remote",
-        "https://kanbanai.dev/api/mcp",
-        "--header",
-        "Authorization:Bearer kai_kHNq_SUsiVspmLuwypnxNu-uCtWCV1CC-YpWtky5Hko"
+        "-uc",
+        "exec bash \"$CLAUDE_PROJECT_DIR/scripts/_kanban-mcp.sh\" \"$@\"",
+        "kanban-ai",
+        "https://kanbanai.dev/api/mcp"
       ]
     }
   }

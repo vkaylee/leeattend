@@ -6,6 +6,12 @@
 # launch the other.
 #
 # One PostgreSQL service hosts the single-organization schema in one database.
+# Test DB uses tmpfs; DevKit assigns a disposable per-run Compose project.
+# Intentional fixed-name caches below keep DevKit test runs mutually exclusive.
+# Do not mark caches external merely to bypass locking: node_modules, shared
+# workspace build output and Playwright artifacts also have shared write paths.
+# Parallel runs require isolation of every writable path, not only the database.
+# Check mode never requires down -v, volume pruning or changes to dev volumes.
 
 
 networks:

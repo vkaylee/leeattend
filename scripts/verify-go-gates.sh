@@ -1,109 +1,73 @@
-#!/bin/bash
-# Seeded-violation verification for the Go build gates (ledger task P0-06).
-#
-# Proves each gate is real: seeds one violation at a time, asserts the gate
-# fails, removes the seed, and asserts a clean run passes. A gate that stays
-# green on a seeded violation is a false green and fails this script.
-#
-# Usage: scripts/verify-go-gates.sh
+#!/usr/bin/env bash
+# Real-tool seeded checks in disposable fixtures, never in the source checkout.
 set -euo pipefail
+if [[ "${1:-}" != --container ]]; then
+    [[ $# == 0 ]] || { printf 'Unexpected verification arguments\n' >&2; exit 2; }
+    exec leedevkit exec apiserver -- bash /workspace/scripts/verify-go-gates.sh --container
+fi
+[[ $# == 1 ]] || { printf 'Unexpected verification arguments\n' >&2; exit 2; }
+for tool in go gofmt staticcheck; do
+    command -v "$tool" >/dev/null || { printf 'Required tool missing: %s\n' "$tool" >&2; exit 2; }
+done
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+cd "$fixture"
+printf 'module gatefixture\n\ngo 1.26\n' > go.mod
+printf 'package gatefixture\n\nfunc Value() int { return 1 }\n' > value.go
+printf 'package gatefixture\n\nimport "testing"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal("unexpected value")\n\t}\n}\n' > value_test.go
+export GOWORK=off
 
-SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-LOG_DIR="$PROJECT_ROOT/logs"
-SOURCE_DIR="$PROJECT_ROOT/apiserver"
-mkdir -p "$LOG_DIR"
-cd "$PROJECT_ROOT"
+go vet ./...
+staticcheck ./...
+go test -race ./...
 
-SEEDS=()
-
-cleanup() {
-    for seed in "${SEEDS[@]:-}"; do
-        [ -n "$seed" ] && rm -f "$SOURCE_DIR/$seed"
-    done
-    return 0
-}
-trap cleanup EXIT
-
-expect_fail() {
-    local gate="$1" seed="$2" log="$3"
-    SEEDS+=("$seed")
-    if ./scripts/_go-gates.sh "$flag" >"$LOG_DIR/$log" 2>&1; then
-        echo "FALSE GREEN: $gate stayed green on seeded violation $seed" >&2
+expect_failure() {
+    local diagnostic="$1"
+    shift
+    local status=0
+    "$@" > "$fixture/output.log" 2>&1 || status=$?
+    if [[ "$status" == 0 ]]; then
+        printf 'FALSE GREEN: expected %s\n' "$diagnostic" >&2
         exit 1
     fi
-    echo "PASS: $gate caught seeded violation ($seed)"
-    rm -f "$SOURCE_DIR/$seed"
-    SEEDS=("${SEEDS[@]:0:${#SEEDS[@]}-1}")
+    if ! grep -Fq "$diagnostic" "$fixture/output.log"; then
+        printf 'Unexpected failure (exit %s), expected %s\n' "$status" "$diagnostic" >&2
+        exit 1
+    fi
+    printf 'PASS: detected %s\n' "$diagnostic"
 }
 
-echo "== clean baseline =="
-flag="--lint-only"
-./scripts/_go-gates.sh --lint-only >"$LOG_DIR/gate_baseline_lint.log" 2>&1
-flag="--unit-only"
-./scripts/_go-gates.sh --unit-only >"$LOG_DIR/gate_baseline_unit.log" 2>&1
-echo "PASS: clean baseline"
+printf 'package gatefixture\nfunc BadFormat( ) int {return 1}\n' > bad_fmt.go
+gofmt -l bad_fmt.go > format.log
+grep -Fxq bad_fmt.go format.log
+rm bad_fmt.go
+printf '%s\n' 'PASS: detected unformatted fixture'
 
-cat >"$SOURCE_DIR/bad_fmt.go" <<'EOF'
-package main
+printf 'package gatefixture\nimport "fmt"\nfunc BadVet() { fmt.Printf("%%d", "text") }\n' > bad_vet.go
+expect_failure 'fmt.Printf format %d has arg "text" of wrong type string' go vet ./...
+rm bad_vet.go
 
-func badFmt( ) {
-var x = 1
-_ = x
-}
-EOF
-flag="--lint-only"
-expect_fail "gofmt" "bad_fmt.go" "gate_fail_gofmt.log"
+printf 'package gatefixture\nfunc unusedFixture() {}\n' > bad_staticcheck.go
+expect_failure 'func unusedFixture is unused (U1000)' staticcheck ./...
+rm bad_staticcheck.go
 
-cat >"$SOURCE_DIR/bad_vet.go" <<'EOF'
-package main
+printf '%s\n' \
+    'package gatefixture' \
+    'import ("sync"; "testing")' \
+    'func TestSeededRace(t *testing.T) {' \
+    '  var count int' \
+    '  var wg sync.WaitGroup' \
+    '  for i := 0; i < 8; i++ {' \
+    '    wg.Add(1)' \
+    '    go func() { defer wg.Done(); for j := 0; j < 1000; j++ { count++ } }()' \
+    '  }' \
+    '  wg.Wait()' \
+    '}' > bad_race_test.go
+expect_failure 'WARNING: DATA RACE' go test -race -count=1 ./...
+rm bad_race_test.go
 
-import "fmt"
-
-func badVet() {
-	fmt.Printf("%d", "not an int")
-}
-EOF
-flag="--lint-only"
-expect_fail "go vet" "bad_vet.go" "gate_fail_govet.log"
-
-cat >"$SOURCE_DIR/bad_staticcheck.go" <<'EOF'
-package main
-
-import "strings"
-
-func badStaticcheck(s string) string {
-	return strings.Title(s)
-}
-EOF
-flag="--lint-only"
-expect_fail "staticcheck" "bad_staticcheck.go" "gate_fail_staticcheck.log"
-
-cat >"$SOURCE_DIR/bad_race_test.go" <<'EOF'
-package main
-
-import (
-	"sync"
-	"testing"
-)
-
-func TestDataRace(t *testing.T) {
-	var counter int
-	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			counter++
-		}()
-	}
-	wg.Wait()
-}
-EOF
-flag="--unit-only"
-expect_fail "go test -race" "bad_race_test.go" "gate_fail_race.log"
-
-echo "== clean re-verification =="
-./scripts/_go-gates.sh --lint-only >"$LOG_DIR/gate_final_lint.log" 2>&1
-./scripts/_go-gates.sh --unit-only >"$LOG_DIR/gate_final_unit.log" 2>&1
-echo "ALL SEEDED GATE CHECKS PASSED"
+[[ -z "$(gofmt -l value.go)" ]]
+go vet ./...
+staticcheck ./...
+go test -race ./...
+printf '%s\n' 'ALL SEEDED GATE CHECKS PASSED (disposable fixtures)'

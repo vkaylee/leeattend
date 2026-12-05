@@ -71,13 +71,6 @@ type shiftIntervalInfo struct {
 	breakPunchMode        *string
 }
 
-func primaryShiftInterval(version shiftVersionInfo) *shiftIntervalInfo {
-	if len(version.intervals) == 0 {
-		return nil
-	}
-	return &version.intervals[0]
-}
-
 func selectEffectiveShiftVersion(shifts map[uuid.UUID]shiftTemplateInfo, templateID uuid.UUID, date time.Time) (shiftVersionInfo, bool, bool) {
 	meta, ok := shifts[templateID]
 	if !ok {
