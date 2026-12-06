@@ -12,7 +12,6 @@ type ErrorCode string
 
 const (
 	CodeDatabaseError      ErrorCode = "DATABASE_ERROR"
-	CodeRedisError         ErrorCode = "REDIS_ERROR"
 	CodeUnauthorized       ErrorCode = "UNAUTHORIZED"
 	CodeForbidden          ErrorCode = "FORBIDDEN"
 	CodeFeatureDisabled    ErrorCode = "FEATURE_DISABLED"
@@ -31,7 +30,7 @@ const (
 // DefaultStatus maps canonical error codes to standard HTTP status codes.
 func (c ErrorCode) DefaultStatus() int {
 	switch c {
-	case CodeDatabaseError, CodeRedisError, CodeInternalError, CodeBackgroundJobError, CodeTemplateError:
+	case CodeDatabaseError, CodeInternalError, CodeBackgroundJobError, CodeTemplateError:
 		return http.StatusInternalServerError
 	case CodeUnauthorized:
 		return http.StatusUnauthorized
@@ -162,7 +161,7 @@ func (e *AppError) IsInternal() bool {
 		return false
 	}
 	switch e.Code {
-	case CodeDatabaseError, CodeRedisError, CodeInternalError, CodeBackgroundJobError, CodeTemplateError:
+	case CodeDatabaseError, CodeInternalError, CodeBackgroundJobError, CodeTemplateError:
 		return true
 	default:
 		return e.Status == http.StatusInternalServerError
@@ -331,15 +330,6 @@ func InternalString(msg string) *AppError {
 func Database(err error) *AppError {
 	return &AppError{
 		Code:        CodeDatabaseError,
-		Status:      http.StatusInternalServerError,
-		I18nKey:     KeyInternal,
-		InternalErr: err,
-	}
-}
-
-func Redis(err error) *AppError {
-	return &AppError{
-		Code:        CodeRedisError,
 		Status:      http.StatusInternalServerError,
 		I18nKey:     KeyInternal,
 		InternalErr: err,

@@ -79,7 +79,7 @@ func (r *rbacTestRows) RawValues() [][]byte    { return nil }
 func (r *rbacTestRows) Conn() *pgx.Conn        { return nil }
 
 func TestOrganizationRBACRepository_TransactionNoRowsMapping(t *testing.T) {
-	repo := OrganizationRBACRepository{SystemDB: &fakeDBTX{}}
+	repo := OrganizationRBACRepository{SystemDB: &fakeTx{}}
 	err := repo.withTx(context.Background(), func(ctx context.Context, db DBTX) error {
 		return db.QueryRow(ctx, "SELECT 1").Scan()
 	})
@@ -202,7 +202,7 @@ func TestOrganizationRBACRepository_Members_ListAndAdd(t *testing.T) {
 		},
 	}
 
-	repo := OrganizationRBACRepository{SystemDB: db}
+	repo := OrganizationRBACRepository{SystemDB: &fakeTx{fakeDBTX: *db}}
 
 	members, total, err := repo.ListMembers(ctx, 1, 10)
 	if err != nil || total != 1 || len(members) != 1 {

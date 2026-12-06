@@ -14,7 +14,7 @@ describe("Desktop Widget Registry", () => {
 
     const ids = widgets.map((w) => w.id);
     expect(ids).toContain("quick-punch");
-    expect(ids).toContain("system-health");
+    expect(ids).not.toContain("system-health");
     expect(ids).toContain("today-overview");
     expect(ids).toContain("pending-tasks");
     expect(ids).toContain("quick-shortcuts");
@@ -23,7 +23,7 @@ describe("Desktop Widget Registry", () => {
   it("returns default enabled widget IDs", () => {
     const enabledIds = getDefaultEnabledWidgetIds();
     expect(enabledIds).toContain("quick-punch");
-    expect(enabledIds).toContain("system-health");
+    expect(enabledIds).not.toContain("system-health");
   });
 
   it("returns default ordered widget IDs", () => {

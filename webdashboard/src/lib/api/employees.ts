@@ -263,5 +263,6 @@ export type ConfirmTerminationRow = components["schemas"]["ConfirmTerminationRow
 export {
   uploadTerminationImportPreview,
   confirmTerminationImport,
+  fetchTerminationJobStatus,
   downloadTerminationTemplate,
 } from "./employees-termination";

@@ -33,7 +33,7 @@ if [ "$marker_count" = "0" ]; then
   application_objects=$(psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --tuples-only --no-align \
     --command="SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND c.relname <> 'schema_migrations';")
   if [ "$application_objects" != "0" ]; then
-    printf '%s\n' 'database is not fresh and has no phase marker; reset disposable database before retrying' >&2
+    printf '%s\n' 'database is not fresh and has no phase marker; preserve existing data and reconcile schema before retrying' >&2
     exit 1
   fi
 
@@ -46,19 +46,22 @@ if [ "$marker_count" = "0" ]; then
     --single-transaction -f "$MIGRATIONS_DIR/runtime_seeds.up.sql"
 fi
 
-expected_markers="'fresh_foundation_v1', 'fresh_hr_core_v1', 'fresh_attendance_schedule_v1', 'fresh_payroll_v1', 'fresh_runtime_seeds_v1'"
+baseline_markers="'fresh_foundation_v1', 'fresh_hr_core_v1', 'fresh_attendance_schedule_v1', 'fresh_payroll_v1', 'fresh_runtime_seeds_v1'"
+upgrade_markers="'20261205_postgres_security', '20261205_postgres_jobs'"
 marker_state=$(psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --tuples-only --no-align \
-  --command="SELECT count(*) || ':' || count(*) FILTER (WHERE version NOT IN ($expected_markers)) FROM public.schema_migrations;")
+  --command="SELECT count(*) FILTER (WHERE version IN ($baseline_markers)) || ':' || count(*) FILTER (WHERE version NOT IN ($baseline_markers, $upgrade_markers)) FROM public.schema_migrations;")
 if [ "$marker_state" != '5:0' ]; then
-  printf 'migration state is incomplete or stale: expected 5 phase markers, found %s; reset disposable database before retrying\n' \
+  printf 'migration state is incomplete or unsupported: baseline markers / unknown markers = %s; preserve data and reconcile migration history\n' \
     "$marker_state" >&2
   exit 1
 fi
+export PGUSER="$POSTGRES_USER" PGDATABASE="$POSTGRES_DB"
+sh /workspace/apiserver/migrations/run-upgrades.sh
 
 required_objects=$(psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --tuples-only --no-align \
   --command="SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname IN ('organization_settings', 'roles', 'user_roles', 'role_permissions', 'config_entries', 'employment_relationships', 'attendance_periods', 'payroll_periods', 'payroll_formula_rules', 'payroll_calculation_runs');")
 if [ "$required_objects" != "10" ]; then
-  printf 'phase marker exists but required objects are missing: expected 10, found %s; reset disposable database before retrying\n' \
+  printf 'phase marker exists but required objects are missing: expected 10, found %s; preserve existing data and reconcile schema before retrying\n' \
     "$required_objects" >&2
   exit 1
 fi

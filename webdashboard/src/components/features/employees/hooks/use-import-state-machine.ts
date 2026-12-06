@@ -7,9 +7,9 @@ import type { ConfirmTerminationRow, TerminationPreviewResponse } from "@/lib/ap
 import { toast } from "@/components/ui/toast-imperative";
 import {
   confirmTerminationImport,
+  fetchTerminationJobStatus,
   uploadTerminationImportPreview,
 } from "@/lib/api/employees";
-import { fetchJobStatus } from "@/lib/api/leaves";
 import { logError } from "@/lib/logger";
 
 const POLL_INTERVAL_MS = 2000;
@@ -53,13 +53,13 @@ export function useImportStateMachine(onClose: () => void) {
     }
   };
 
-  const pollJob = async (id: string, initialCount: number) => {
+  const pollJob = async (id: string) => {
     for (let i = 0; i < MAX_POLLS; i++) {
       try {
-        const statusRes = await fetchJobStatus(id);
+        const statusRes = await fetchTerminationJobStatus(id);
         setJobStatus(statusRes.status);
-        if (statusRes.status === "completed") {
-          setSuccessCount(initialCount);
+        if (statusRes.status === "completed" && statusRes.result) {
+          setSuccessCount(statusRes.result.success_count);
           setImportSuccess(true);
           void queryClient.invalidateQueries();
           setConfirming(false);
@@ -67,7 +67,7 @@ export function useImportStateMachine(onClose: () => void) {
           return;
         }
         if (statusRes.status === "failed") {
-          setJobError(statusRes.error_message ?? "Đã xảy ra lỗi khi xử lý nghỉ việc.");
+          setJobError(t("employees.bulk_termination.processing_failed"));
           setConfirming(false);
           setJobId(null);
           return;
@@ -97,7 +97,7 @@ export function useImportStateMachine(onClose: () => void) {
       if (res.job_id) {
         setJobId(res.job_id);
         setJobStatus("queued");
-        void pollJob(res.job_id, res.success_count);
+        void pollJob(res.job_id);
       } else {
         setSuccessCount(res.success_count);
         setImportSuccess(true);

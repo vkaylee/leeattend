@@ -21,7 +21,7 @@ var (
 	ErrMonitorConflict = errors.New("monitor: conflict")
 )
 
-// WorkerHeartbeat payload from Redis and enriched for monitor responses.
+// WorkerHeartbeat is a persisted worker liveness observation.
 type WorkerHeartbeat struct {
 	ID                  uuid.UUID `json:"id"`
 	Host                string    `json:"host"`
@@ -155,7 +155,6 @@ type MonitorDependencyHealth struct {
 }
 
 type MonitorDependencyHealthSet struct {
-	Redis         MonitorDependencyHealth `json:"redis"`
 	Postgres      MonitorDependencyHealth `json:"postgres"`
 	DatabasePool  MonitorDependencyHealth `json:"database_pool"`
 	OutboxSweeper MonitorDependencyHealth `json:"outbox_sweeper"`
@@ -175,7 +174,7 @@ type MonitorQuality struct {
 	Freshness        string              `json:"freshness"`
 	SnapshotSequence string              `json:"snapshot_sequence"`
 	UnknownFields    []string            `json:"unknown_fields"`
-	Redis            MonitorSourceHealth `json:"redis"`
+	Queue            MonitorSourceHealth `json:"queue"`
 	DurableDB        MonitorSourceHealth `json:"durable_db"`
 	WorkerHeartbeats MonitorSourceHealth `json:"worker_heartbeats"`
 }
@@ -303,20 +302,9 @@ type MonitorRepository interface {
 	AuditLogRepository
 }
 
-type MonitorRedis interface {
-	IsAvailable() bool
-	LLen(ctx context.Context, key string) (int64, error)
-	GetString(ctx context.Context, key string) (string, bool, error)
-	GetUint64(ctx context.Context, key string) (uint64, error)
-	Keys(ctx context.Context, pattern string) ([]string, error)
-	ZRevRange(ctx context.Context, key string, start, stop int64) ([]string, error)
-	ZRevRangeByScore(ctx context.Context, key, min, max string, count int64) ([]string, []float64, error)
-}
-
 type MonitorHandler struct {
 	Repo       MonitorRepository
 	Authorizer Authorizer
-	Redis      MonitorRedis
 	JWTSecret  string
 }
 
@@ -371,7 +359,21 @@ func sanitizeSummary(val string) string {
 	return res
 }
 
-type redisOperationalData struct {
+type MonitorQueueSnapshot struct {
+	PendingHigh    uint64
+	PendingNormal  uint64
+	PendingLow     uint64
+	CompletedToday uint64
+	FailedToday    uint64
+	Workers        []WorkerHeartbeat
+	RecentJobs     []MonitorJob
+}
+
+type MonitorQueueRepository interface {
+	GetQueueSnapshot(context.Context, time.Time) (MonitorQueueSnapshot, error)
+}
+
+type queueOperationalData struct {
 	available      bool
 	pendingHigh    uint64
 	pendingNormal  uint64
@@ -416,98 +418,6 @@ func optionalRFC3339Param(raw string) *time.Time {
 	return &t
 }
 
-func (h *MonitorHandler) collectRedisWorkers(ctx context.Context, observedAt time.Time) []WorkerHeartbeat {
-	workers := make([]WorkerHeartbeat, 0)
-	keys, _ := h.Redis.Keys(ctx, "monitor:worker:*")
-	for _, k := range keys {
-		val, found, err := h.Redis.GetString(ctx, k)
-		if err != nil || !found {
-			continue
-		}
-		var hb struct {
-			ID              uuid.UUID `json:"id"`
-			Host            string    `json:"host"`
-			Status          string    `json:"status"`
-			CurrentTaskType *string   `json:"current_task_type"`
-			LastSeenAt      time.Time `json:"last_seen_at"`
-		}
-		if json.Unmarshal([]byte(val), &hb) != nil {
-			continue
-		}
-		ageSecs := uint64(0)
-		if observedAt.After(hb.LastSeenAt) {
-			ageSecs = uint64(observedAt.Sub(hb.LastSeenAt).Seconds())
-		}
-		workers = append(workers, WorkerHeartbeat{
-			ID:                  hb.ID,
-			Host:                hb.Host,
-			Status:              hb.Status,
-			CurrentTaskType:     hb.CurrentTaskType,
-			LastSeenAt:          hb.LastSeenAt,
-			Liveness:            workerLiveness(ageSecs),
-			HeartbeatAgeSeconds: ageSecs,
-		})
-	}
-	return workers
-}
-
-func workerLiveness(ageSecs uint64) string {
-	switch {
-	case ageSecs > 60:
-		return "offline"
-	case ageSecs > 15:
-		return "stale"
-	default:
-		return "live"
-	}
-}
-
-func (h *MonitorHandler) collectRedisRecentJobs(ctx context.Context, observedAt time.Time) []MonitorJob {
-	recentJobs := make([]MonitorJob, 0)
-	jobIDs, _ := h.Redis.ZRevRange(ctx, "report:job_list", 0, 9)
-	for _, jid := range jobIDs {
-		metaStr, found, err := h.Redis.GetString(ctx, fmt.Sprintf("report:meta:%s", jid))
-		if err != nil || !found {
-			continue
-		}
-		if job, ok := decodeMonitorJob(metaStr, observedAt); ok {
-			recentJobs = append(recentJobs, job)
-		}
-	}
-	return recentJobs
-}
-
-func (h *MonitorHandler) collectRedisSnapshot(ctx context.Context, observedAt time.Time) redisOperationalData {
-	res := redisOperationalData{
-		workers:    make([]WorkerHeartbeat, 0),
-		recentJobs: make([]MonitorJob, 0),
-	}
-	if h.Redis == nil || !h.Redis.IsAvailable() {
-		return res
-	}
-	res.available = true
-	today := observedAt.Format("2006-01-02")
-
-	if v, err := h.Redis.LLen(ctx, "worker:jobs:high"); err == nil {
-		res.pendingHigh = uint64(v)
-	}
-	if v, err := h.Redis.LLen(ctx, "worker:jobs:normal"); err == nil {
-		res.pendingNormal = uint64(v)
-	}
-	if v, err := h.Redis.LLen(ctx, "worker:jobs:low"); err == nil {
-		res.pendingLow = uint64(v)
-	}
-	if v, err := h.Redis.GetUint64(ctx, fmt.Sprintf("stats:completed:%s", today)); err == nil {
-		res.completedToday = v
-	}
-	if v, err := h.Redis.GetUint64(ctx, fmt.Sprintf("stats:failed:%s", today)); err == nil {
-		res.failedToday = v
-	}
-	res.workers = h.collectRedisWorkers(ctx, observedAt)
-	res.recentJobs = h.collectRedisRecentJobs(ctx, observedAt)
-	return res
-}
-
 func buildMonitorQueueHealth(high, normal, low, total uint64, window MonitorMetricWindow, observedAt time.Time) MonitorQueueHealth {
 	metric := func(val uint64, formula string) MonitorMetric {
 		f := float64(val)
@@ -517,7 +427,7 @@ func buildMonitorQueueHealth(high, normal, low, total uint64, window MonitorMetr
 			Formula:    formula,
 			TimeWindow: window,
 			ObservedAt: observedAt,
-			Source:     "redis",
+			Source:     "postgres.outbox_jobs",
 		}
 	}
 	return MonitorQueueHealth{
@@ -534,18 +444,15 @@ func buildMonitorReliability(completedToday, failedToday uint64, window MonitorM
 	if total > 0 {
 		successRateVal = float64(completedToday) / total
 		failureRateVal = float64(failedToday) / total
-	} else {
-		successRateVal = 1.0
 	}
-	zeroVal := 0.0
-	return &MonitorReliability{
+	result := &MonitorReliability{
 		SuccessRate: MonitorMetric{
 			Value:      &successRateVal,
 			Unit:       "ratio",
 			Formula:    "completed / (completed + failed)",
 			TimeWindow: window,
 			ObservedAt: observedAt,
-			Source:     "redis",
+			Source:     "postgres.outbox_jobs",
 		},
 		FailureRate: MonitorMetric{
 			Value:      &failureRateVal,
@@ -553,22 +460,31 @@ func buildMonitorReliability(completedToday, failedToday uint64, window MonitorM
 			Formula:    "failed / (completed + failed)",
 			TimeWindow: window,
 			ObservedAt: observedAt,
-			Source:     "redis",
+			Source:     "postgres.outbox_jobs",
 		},
 		ConsecutiveFailures: MonitorMetric{
-			Value:      &zeroVal,
+			Value:      nil,
 			Unit:       "jobs",
+			Unknown:    &MonitorMetricUnknown{Code: "NOT_MEASURED", Reason: "consecutive failures are not measured"},
 			Formula:    "consecutive_failures",
 			TimeWindow: window,
 			ObservedAt: observedAt,
-			Source:     "redis",
+			Source:     "postgres.outbox_jobs",
 		},
 	}
+	if total == 0 {
+		unknown := &MonitorMetricUnknown{Code: "NO_OBSERVATIONS", Reason: "no completed or failed jobs in window"}
+		result.SuccessRate.Value = nil
+		result.SuccessRate.Unknown = unknown
+		result.FailureRate.Value = nil
+		result.FailureRate.Unknown = unknown
+	}
+	return result
 }
 
-func buildMonitorDependencies(redisAvailable bool, redisStatus string, observedAt time.Time) MonitorDependencyHealthSet {
-	availBool := redisAvailable
-	oneMs := 1.0
+type MonitorPostgresHealthRepository interface{ PingMonitorPostgres(context.Context) error }
+
+func buildMonitorDependencies(observedAt time.Time) MonitorDependencyHealthSet {
 	unmeasured := func(source string) MonitorDependencyHealth {
 		return MonitorDependencyHealth{
 			Status:     "unavailable",
@@ -578,42 +494,21 @@ func buildMonitorDependencies(redisAvailable bool, redisStatus string, observedA
 		}
 	}
 	return MonitorDependencyHealthSet{
-		Redis: MonitorDependencyHealth{
-			Status:       redisStatus,
-			Availability: &availBool,
-			LatencyMs:    &oneMs,
-			Source:       "redis.ping",
-			ObservedAt:   observedAt,
-		},
-		Postgres: MonitorDependencyHealth{
-			Status:       "available",
-			Availability: &availBool,
-			LatencyMs:    &oneMs,
-			Source:       "postgres.select_1",
-			ObservedAt:   observedAt,
-		},
-		DatabasePool: MonitorDependencyHealth{
-			Status:                 "available",
-			Availability:           &availBool,
-			PoolUtilizationPercent: &oneMs,
-			Source:                 "deadpool.api.status",
-			ObservedAt:             observedAt,
-		},
+		Postgres:      unmeasured("postgres.select_1"),
+		DatabasePool:  unmeasured("postgres.pool"),
 		OutboxSweeper: unmeasured("outbox.sweeper"),
-		WorkerProcess: MonitorDependencyHealth{
-			Status:       "available",
-			Availability: &availBool,
-			Source:       "worker.heartbeat",
-			ObservedAt:   observedAt,
-		},
-		CPU:    unmeasured("host.cpu"),
-		Memory: unmeasured("host.memory"),
-		Disk:   unmeasured("host.disk"),
+		WorkerProcess: unmeasured("worker.heartbeat"),
+		CPU:           unmeasured("host.cpu"),
+		Memory:        unmeasured("host.memory"),
+		Disk:          unmeasured("host.disk"),
 	}
 }
 
 func countWorkerStates(workers []WorkerHeartbeat) (active, idle uint64) {
 	for _, w := range workers {
+		if w.Liveness != "live" {
+			continue
+		}
 		if strings.EqualFold(w.Status, "PROCESSING") {
 			active++
 		} else if strings.EqualFold(w.Status, "IDLE") {
@@ -643,7 +538,7 @@ func defaultMonitorThresholds() MonitorOperationalThresholds {
 	}
 }
 
-func buildMonitorQuality(redisStatus string, outboxMeasured bool) MonitorQuality {
+func buildMonitorQuality(queueStatus string, outboxMeasured bool) MonitorQuality {
 	unknownFields := make([]string, 0, 4)
 	if !outboxMeasured {
 		unknownFields = append(unknownFields, "dependencies.outbox_sweeper")
@@ -654,7 +549,7 @@ func buildMonitorQuality(redisStatus string, outboxMeasured bool) MonitorQuality
 		Freshness:        "fresh",
 		SnapshotSequence: uuid.NewString(),
 		UnknownFields:    unknownFields,
-		Redis:            MonitorSourceHealth{Status: redisStatus},
+		Queue:            MonitorSourceHealth{Status: queueStatus},
 		DurableDB:        MonitorSourceHealth{Status: "available"},
 		WorkerHeartbeats: MonitorSourceHealth{Status: "available"},
 	}
@@ -684,6 +579,9 @@ func (h *MonitorHandler) fetchDurableJobsSection(ctx context.Context, params Lis
 		Limit:  params.Limit,
 	}
 	if h.Repo == nil {
+		section.Status = "unavailable"
+		code := "DURABLE_JOBS_UNAVAILABLE"
+		section.ErrorCode = &code
 		return section
 	}
 	dj, nextTok, err := h.Repo.ListDurableJobs(ctx, params)
@@ -700,24 +598,45 @@ func (h *MonitorHandler) fetchDurableJobsSection(ctx context.Context, params Lis
 
 func (h *MonitorHandler) buildOperationalSnapshot(ctx context.Context) (MonitorOperationalSnapshot, error) {
 	observedAt := time.Now().UTC()
-	redisData := h.collectRedisSnapshot(ctx, observedAt)
+	queueData := queueOperationalData{workers: []WorkerHeartbeat{}, recentJobs: []MonitorJob{}}
+	if repo, ok := h.Repo.(MonitorQueueRepository); ok {
+		if data, err := repo.GetQueueSnapshot(ctx, observedAt); err == nil {
+			queueData.available = true
+			queueData.pendingHigh, queueData.pendingNormal, queueData.pendingLow = data.PendingHigh, data.PendingNormal, data.PendingLow
+			queueData.completedToday, queueData.failedToday = data.CompletedToday, data.FailedToday
+			queueData.workers, queueData.recentJobs = data.Workers, data.RecentJobs
+		}
+	}
 
-	totalWorkers := uint64(len(redisData.workers))
-	activeWorkers, idleWorkers := countWorkerStates(redisData.workers)
-	pendingHigh, pendingNormal, pendingLow := redisData.pendingHigh, redisData.pendingNormal, redisData.pendingLow
-	completedToday, failedToday := redisData.completedToday, redisData.failedToday
+	activeWorkers, idleWorkers := countWorkerStates(queueData.workers)
+	totalWorkers := activeWorkers + idleWorkers
+	pendingHigh, pendingNormal, pendingLow := queueData.pendingHigh, queueData.pendingNormal, queueData.pendingLow
+	completedToday, failedToday := queueData.completedToday, queueData.failedToday
 	pendingTasks := pendingHigh + pendingNormal + pendingLow
 
 	durableJobs := h.fetchDurableJobsSection(ctx, ListDurableJobsParams{Limit: 10})
 	outboxTelemetry := h.fetchOutboxTelemetry(ctx)
-	window := MonitorMetricWindow{Start: observedAt.Add(-5 * time.Minute), End: observedAt, DurationSeconds: 300}
-	redisStatus := "unavailable"
-	if redisData.available {
-		redisStatus = "available"
+	startOfDay := time.Date(observedAt.Year(), observedAt.Month(), observedAt.Day(), 0, 0, 0, 0, time.UTC)
+	window := MonitorMetricWindow{Start: startOfDay, End: observedAt, DurationSeconds: int64(observedAt.Sub(startOfDay).Seconds())}
+	queueStatus := "unavailable"
+	if queueData.available {
+		queueStatus = "available"
 	}
-	dependencies := buildMonitorDependencies(redisData.available, redisStatus, observedAt)
+	dependencies := buildMonitorDependencies(observedAt)
+	if repo, ok := h.Repo.(MonitorPostgresHealthRepository); ok {
+		started := time.Now()
+		err := repo.PingMonitorPostgres(ctx)
+		available := err == nil
+		dependencies.Postgres.Availability = &available
+		if available {
+			latency := float64(time.Since(started).Microseconds()) / 1000
+			dependencies.Postgres.Status = "available"
+			dependencies.Postgres.Limitation = nil
+			dependencies.Postgres.LatencyMs = &latency
+		}
+	}
 
-	return MonitorOperationalSnapshot{
+	snapshot := MonitorOperationalSnapshot{
 		Outbox:             outboxTelemetry,
 		PendingTasks:       &pendingTasks,
 		PendingHigh:        &pendingHigh,
@@ -730,16 +649,38 @@ func (h *MonitorHandler) buildOperationalSnapshot(ctx context.Context) (MonitorO
 		FailedToday:        &failedToday,
 		ObservedAt:         observedAt,
 		SnapshotAgeSeconds: 0,
-		Workers:            redisData.workers,
-		RecentJobs:         redisData.recentJobs,
+		Workers:            queueData.workers,
+		RecentJobs:         queueData.recentJobs,
 		JobTypeStats:       make([]JobTypeStats, 0),
 		DurableJobs:        durableJobs,
 		QueueHealth:        buildMonitorQueueHealth(pendingHigh, pendingNormal, pendingLow, pendingTasks, window, observedAt),
 		Reliability:        buildMonitorReliability(completedToday, failedToday, window, observedAt),
 		Thresholds:         defaultMonitorThresholds(),
 		Dependencies:       dependencies,
-		Quality:            buildMonitorQuality(redisStatus, false),
-	}, nil
+		Quality:            buildMonitorQuality(queueStatus, false),
+	}
+	if !queueData.available {
+		snapshot.PendingTasks, snapshot.PendingHigh, snapshot.PendingNormal, snapshot.PendingLow = nil, nil, nil, nil
+		snapshot.TotalWorkers, snapshot.ActiveWorkers, snapshot.IdleWorkers = nil, nil, nil
+		snapshot.CompletedToday, snapshot.FailedToday, snapshot.Reliability = nil, nil, nil
+		snapshot.QueueHealth.DepthHigh.Value, snapshot.QueueHealth.DepthNormal.Value = nil, nil
+		snapshot.QueueHealth.DepthLow.Value, snapshot.QueueHealth.DepthTotal.Value = nil, nil
+		snapshot.Quality.WorkerHeartbeats.Status = "unavailable"
+	}
+	snapshot.Quality.DurableDB.Status = durableJobs.Status
+	if !queueData.available {
+		code := "QUEUE_SNAPSHOT_UNAVAILABLE"
+		snapshot.Quality.Queue.ErrorCode = &code
+		snapshot.Quality.WorkerHeartbeats.ErrorCode = &code
+		snapshot.Quality.DataQuality = "degraded"
+		snapshot.Quality.UnknownFields = append(snapshot.Quality.UnknownFields, "queue_health", "worker_heartbeats", "recent_jobs")
+	}
+	if durableJobs.Status != "available" {
+		snapshot.Quality.DataQuality = "degraded"
+		snapshot.Quality.DurableDB.ErrorCode = durableJobs.ErrorCode
+		snapshot.Quality.UnknownFields = append(snapshot.Quality.UnknownFields, "durable_jobs")
+	}
+	return snapshot, nil
 }
 
 // 1. GET /api/v1/monitor/overview

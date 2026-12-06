@@ -290,7 +290,6 @@ func (r ContractRepository) SoftDeleteContract(ctx context.Context, contractID u
 type EmploymentRepository struct {
 	DB      DBTX
 	BeginTx func(context.Context) (TxBeginner, error)
-	Revoker SessionRevoker
 }
 
 func (r EmploymentRepository) beginEmploymentTx(ctx context.Context) (TxBeginner, error) {
@@ -714,7 +713,7 @@ func (r EmploymentRepository) TerminateEmployment(
 		if err != nil {
 			return err
 		}
-		tenureClosed, sessionsRevoked, err := maybeCloseParentTenureOnTermination(ctx, tx, r.Revoker, target, req)
+		tenureClosed, sessionsRevoked, err := maybeCloseParentTenureOnTermination(ctx, tx, target, req)
 		if err != nil {
 			return err
 		}
@@ -847,7 +846,7 @@ func closeRelationshipAndSegments(ctx context.Context, tx pgx.Tx, employmentID, 
 	return updatedSeg, relTag.RowsAffected() > 0, nil
 }
 
-func maybeCloseParentTenureOnTermination(ctx context.Context, tx pgx.Tx, revoker SessionRevoker, target lockedTerminationTarget, req api.TerminateEmploymentRequest) (bool, bool, error) {
+func maybeCloseParentTenureOnTermination(ctx context.Context, tx pgx.Tx, target lockedTerminationTarget, req api.TerminateEmploymentRequest) (bool, bool, error) {
 	var remainingOpen int
 	if err := tx.QueryRow(ctx, `
 		SELECT count(*)
@@ -887,7 +886,7 @@ func maybeCloseParentTenureOnTermination(ctx context.Context, tx pgx.Tx, revoker
 	if target.tenureUserID == nil || *target.tenureUserID == uuid.Nil {
 		return true, false, nil
 	}
-	if err := revokeUserSessionsDBTX(ctx, tx, revoker, *target.tenureUserID); err != nil {
+	if err := revokeUserSessionsDBTX(ctx, tx, *target.tenureUserID); err != nil {
 		return false, false, err
 	}
 	return true, true, nil

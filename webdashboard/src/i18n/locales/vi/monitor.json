@@ -17,7 +17,7 @@
     "heartbeat_age": "{{seconds}} giây kể từ nhịp tim cuối",
     "worker_liveness_label": "Trạng thái sống của worker: {{status}}",
     "liveness": "Trạng thái sống",
-    "source_redis": "Redis",
+    "source_queue": "Hàng đợi PostgreSQL",
     "source_workers": "Nhịp tim worker",
     "source_durable": "Công việc bền vững",
     "snapshot_metadata": "Thông tin snapshot",
@@ -67,7 +67,6 @@
     },
     "dependency_health": "Sức khỏe phụ thuộc",
     "dependency_health_subtitle": "Chỉ hiển thị nguồn đã đo; chỉ số không có nguồn vẫn được đánh dấu không khả dụng.",
-    "dependency_redis": "Redis",
     "dependency_postgres": "PostgreSQL",
     "dependency_database_pool": "Pool cơ sở dữ liệu",
     "dependency_outbox_sweeper": "Bộ quét outbox",
@@ -144,7 +143,6 @@
       "resolved": "Đã xử lý"
     },
     "alert_source": {
-      "redis": "Redis",
       "postgres": "PostgreSQL"
     },
     "alert_event": {
@@ -156,7 +154,7 @@
     "source_postgres": "PostgreSQL",
     "source_durable_db": "Công việc bền vững",
     "sources": {
-      "redis_worker_queues": "Hàng đợi worker Redis",
+      "postgres_outbox_jobs": "Hàng đợi PostgreSQL",
       "postgres_infra_job_events": "Sự kiện hạ tầng PostgreSQL",
       "backend_default": "Mặc định backend"
     },

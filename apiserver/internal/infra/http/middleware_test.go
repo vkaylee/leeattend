@@ -1,6 +1,8 @@
 package httpinfra
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +14,39 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/domain/ids"
 )
 
+func TestAuthVersionFailure(t *testing.T) {
+	token, err := auth.GenerateToken(ids.UserID(uuid.New()), testSecret, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		checker testVersionChecker
+		status  int
+	}{
+		{testVersionChecker{version: 1}, http.StatusUnauthorized},
+		{testVersionChecker{err: errors.New("unavailable")}, http.StatusServiceUnavailable},
+	} {
+		h := AuthMiddlewareWithRevocation(testSecret, nil, tc.checker)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+		r := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("got %d, want %d", w.Code, tc.status)
+		}
+	}
+}
+
 const testSecret = "test-secret-at-least-32-chars-long-for-jwt!!"
+
+type testVersionChecker struct {
+	version int64
+	err     error
+}
+
+func (c testVersionChecker) AuthVersion(context.Context, uuid.UUID) (int64, error) {
+	return c.version, c.err
+}
 
 func TestRequestIDMiddleware_Generated(t *testing.T) {
 	handler := RequestIDMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +129,7 @@ func TestAuthMiddleware_Authorized(t *testing.T) {
 		t.Fatalf("token gen error: %v", err)
 	}
 	var extractedID uuid.UUID
-	handler := AuthMiddleware(testSecret, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := AuthMiddlewareWithRevocation(testSecret, nil, testVersionChecker{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		extractedID, ok = UserIDFromContext(r.Context())
 		if !ok {

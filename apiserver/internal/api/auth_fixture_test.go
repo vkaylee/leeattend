@@ -16,17 +16,10 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
 )
 
-type fixtureRevocationChecker struct {
-	revokedSigs map[string]bool
-	userCutoffs map[uuid.UUID]time.Time
-}
+type fixtureRevocationChecker struct{ versions map[uuid.UUID]int64 }
 
-func (c *fixtureRevocationChecker) IsSignatureRevoked(_ context.Context, sig string) (bool, error) {
-	return c.revokedSigs[sig], nil
-}
-
-func (c *fixtureRevocationChecker) UserRevokedAt(_ context.Context, uid uuid.UUID) (time.Time, error) {
-	return c.userCutoffs[uid], nil
+func (c *fixtureRevocationChecker) AuthVersion(_ context.Context, uid uuid.UUID) (int64, error) {
+	return c.versions[uid], nil
 }
 func stringPointer(value string) *string { return &value }
 
@@ -118,8 +111,7 @@ func (testAuthorizer) GetUsersWithPermission(context.Context, string) ([]uuid.UU
 func TestAuthFixtures_Parity(t *testing.T) {
 	secret := "test-secret-at-least-32-chars-long-for-jwt!!"
 	revocation := &fixtureRevocationChecker{
-		revokedSigs: make(map[string]bool),
-		userCutoffs: make(map[uuid.UUID]time.Time),
+		versions: make(map[uuid.UUID]int64),
 	}
 	limiter := &fixtureRateLimiter{
 		counts: map[string]uint64{
@@ -177,13 +169,13 @@ func TestAuthFixtures_Parity(t *testing.T) {
 		}
 	})
 
-	t.Run("AUTH-004: Revoked token signature in blocklist returns 401", func(t *testing.T) {
-		validToken, err := auth.GenerateToken(ids.UserID(uuid.New()), secret, 15*time.Minute)
+	t.Run("AUTH-004: Revoked token version returns 401", func(t *testing.T) {
+		userID := uuid.New()
+		validToken, err := auth.GenerateToken(ids.UserID(userID), secret, 15*time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sig := auth.ExtractTokenSignature(validToken)
-		revocation.revokedSigs[sig] = true
+		revocation.versions[userID] = 1
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 		req.Header.Set("Authorization", "Bearer "+validToken)

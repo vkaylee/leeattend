@@ -20,6 +20,19 @@ BEGIN
         RAISE EXCEPTION 'phased schema check failed: expected 5 phase markers, found %', marker_count;
     END IF;
 
+    SELECT count(*) INTO marker_count FROM public.schema_migrations
+    WHERE version IN ('20261205_postgres_security', '20261205_postgres_jobs');
+    IF marker_count <> 2 THEN
+        RAISE EXCEPTION 'runtime PostgreSQL upgrades missing: expected 2 markers, found %', marker_count;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'auth_version' AND is_nullable = 'NO') THEN
+        RAISE EXCEPTION 'users.auth_version missing or nullable';
+    END IF;
+    IF to_regclass('public.auth_reset_tokens') IS NULL OR to_regclass('public.auth_login_lockouts') IS NULL
+        OR to_regclass('public.auth_rate_buckets') IS NULL OR to_regclass('public.worker_heartbeats') IS NULL THEN
+        RAISE EXCEPTION 'PostgreSQL runtime state tables missing';
+    END IF;
+
     SELECT count(*) INTO legacy_count
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace

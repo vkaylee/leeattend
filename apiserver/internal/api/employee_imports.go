@@ -27,6 +27,7 @@ type EmployeeImportJob struct {
 	JobID    uuid.UUID `json:"job_id"`
 	UserID   uuid.UUID `json:"user_id"`
 	FilePath string    `json:"file_path"`
+	Content  []byte    `json:"-"`
 }
 type TerminationJobRow struct {
 	EmploymentID      uuid.UUID `json:"employment_id"`
@@ -64,6 +65,10 @@ type EmployeeImportRepository interface {
 	TerminationCandidates(context.Context, []string) ([]TerminationCandidate, error)
 	TerminationStatuses(context.Context, []uuid.UUID) (map[uuid.UUID]string, error)
 }
+type EmployeeImportStatusRepository interface {
+	GetEmployeeImportStatus(context.Context, uuid.UUID, uuid.UUID) (string, int, error)
+}
+
 type EmployeeImportQueue interface {
 	EnqueueEmployeeImport(context.Context, EmployeeImportJob) error
 	EnqueueTerminationImport(context.Context, TerminationImportJob) error
@@ -138,6 +143,10 @@ func (h *EmployeeImportHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if !isXLSX(content) {
+		h.fail(w, r, apperror.Validation("error.invalid_file_format"))
+		return
+	}
 	storageDir := h.StorageDir
 	if storageDir == "" {
 		storageDir = "storage"
@@ -147,26 +156,59 @@ func (h *EmployeeImportHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jobID := uuid.New()
-	filePath := filepath.Join(storageDir, "imports", jobID.String()+"_"+filepath.Base(fileName))
-	if err := os.WriteFile(filePath, content, 0o640); err != nil {
-		h.fail(w, r, err)
-		return
-	}
+	filePath := filepath.Join(storageDir, "imports", jobID.String()+filepath.Ext(fileName))
 	if h.Repository == nil || h.Queue == nil {
 		h.fail(w, r, errors.New("employee import dependencies are not configured"))
 		return
 	}
-	if err := h.Repository.CreateEmployeeImportJob(r.Context(), userID, filePath, jobID); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	if err := h.Queue.EnqueueEmployeeImport(r.Context(), EmployeeImportJob{JobID: jobID, UserID: userID, FilePath: filePath}); err != nil {
+	if err := h.Queue.EnqueueEmployeeImport(r.Context(), EmployeeImportJob{JobID: jobID, UserID: userID, FilePath: filePath, Content: content}); err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	apperror.WriteJSON(w, http.StatusOK, struct {
 		JobID uuid.UUID `json:"job_id"`
 	}{jobID})
+}
+
+// GetImportJobStatus returns only the requesting user's committed job result.
+func (h *EmployeeImportHandler) GetImportJobStatus(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.userID(r)
+	if !ok || (!hasPermission(r, h.Authorizer, string(auth.PermissionEmployeesUpdate)) && !hasPermission(r, h.Authorizer, string(auth.PermissionEmployeesUpload))) {
+		writeForbidden(w, r)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("job_id"))
+	if err != nil || id == uuid.Nil {
+		writeValidation(w, r)
+		return
+	}
+	repo, ok := h.Repository.(EmployeeImportStatusRepository)
+	if !ok {
+		h.fail(w, r, errors.New("import status repository is not configured"))
+		return
+	}
+	status, count, err := repo.GetEmployeeImportStatus(r.Context(), id, userID)
+	if errors.Is(err, ErrNotFound) {
+		apperror.WriteError(w, r, apperror.NotFound(apperror.KeyJobNotFound))
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	var result *struct {
+		SuccessCount int `json:"success_count"`
+	}
+	if status == "completed" {
+		result = &struct {
+			SuccessCount int `json:"success_count"`
+		}{count}
+	}
+	apperror.WriteJSON(w, http.StatusOK, struct {
+		JobID  uuid.UUID `json:"job_id"`
+		Status string    `json:"status"`
+		Result any       `json:"result"`
+	}{id, status, result})
 }
 
 func (h *EmployeeImportHandler) PreviewTermination(w http.ResponseWriter, r *http.Request) {
@@ -385,7 +427,7 @@ func (h *EmployeeImportHandler) ConfirmTermination(w http.ResponseWriter, r *htt
 		h.fail(w, r, err)
 		return
 	}
-	apperror.WriteJSON(w, http.StatusOK, ConfirmTerminationImportResponse{SuccessCount: len(rows), JobID: jobID})
+	apperror.WriteJSON(w, http.StatusOK, ConfirmTerminationImportResponse{SuccessCount: 0, JobID: jobID})
 }
 
 func (h *EmployeeImportHandler) TerminationTemplate(w http.ResponseWriter, r *http.Request) {

@@ -152,7 +152,7 @@ function isValidQuality(value: Record<string, unknown>): boolean {
     isAllowedValue(value.freshness, MONITOR_FRESHNESS_VALUES) &&
     Array.isArray(value.unknown_fields) &&
     value.unknown_fields.every((field) => typeof field === "string") &&
-    isMonitorSourceHealth(value.redis) &&
+    isMonitorSourceHealth(value.queue) &&
     isMonitorSourceHealth(value.durable_db) &&
     isMonitorSourceHealth(value.worker_heartbeats);
 }

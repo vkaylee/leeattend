@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,7 +16,21 @@ import (
 // AuthRepository implements session and user persistence against the system database.
 type AuthRepository struct{ DB DBTX }
 
-var userColumns = `id, email, password_hash, full_name, avatar_url, bio, preferred_language, created_at, avatar_file_id`
+func (r AuthRepository) AuthVersion(ctx context.Context, userID uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var version int64
+	if r.DB == nil {
+		return 0, errors.New("auth database unavailable")
+	}
+	err := r.DB.QueryRow(ctx, `SELECT auth_version FROM users WHERE id = $1`, userID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return -1, nil
+	}
+	return version, err
+}
+
+var userColumns = `id, email, password_hash, full_name, avatar_url, bio, preferred_language, created_at, avatar_file_id, auth_version`
 
 func (r AuthRepository) FindUserByEmail(ctx context.Context, email string) (service.UserRecord, error) {
 	return r.findUser(ctx, `SELECT `+userColumns+` FROM users WHERE lower(email) = lower($1) LIMIT 1`, email)
@@ -30,7 +45,7 @@ func (r AuthRepository) findUser(ctx context.Context, query string, arg any) (se
 	}
 	var user service.UserRecord
 	var createdAt *time.Time
-	if err := db.QueryRow(ctx, query, arg).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.FullName, &user.AvatarURL, &user.Bio, &user.PreferredLanguage, &createdAt, &user.AvatarFileID); err != nil {
+	if err := db.QueryRow(ctx, query, arg).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.FullName, &user.AvatarURL, &user.Bio, &user.PreferredLanguage, &createdAt, &user.AvatarFileID, &user.AuthVersion); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return service.UserRecord{}, service.ErrInvalidCredentials
 		}
@@ -200,4 +215,119 @@ func (r AuthRepository) UpdatePasswordHash(ctx context.Context, userID uuid.UUID
 		return fmt.Errorf("update password hash: %w", err)
 	}
 	return nil
+}
+
+func (r AuthRepository) withAuthTx(ctx context.Context, fn func(context.Context, pgx.Tx) error) error {
+	beginner, ok := r.DB.(TxBeginner)
+	if !ok {
+		return errors.New("auth repository: transactions unavailable")
+	}
+	return service.WithTx(ctx, beginner, fn)
+}
+
+func (r AuthRepository) IssueSession(ctx context.Context, verified service.UserRecord, session service.SessionRecord) (service.UserRecord, error) {
+	var user service.UserRecord
+	err := r.withAuthTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		user, err = (AuthRepository{DB: tx}).findUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1 FOR UPDATE`, verified.ID)
+		if err != nil {
+			return err
+		}
+		if user.PasswordHash != verified.PasswordHash || user.AuthVersion != verified.AuthVersion {
+			return service.ErrInvalidCredentials
+		}
+		return (AuthRepository{DB: tx}).CreateSession(ctx, session)
+	})
+	return user, err
+}
+
+func (r AuthRepository) RotateSession(ctx context.Context, hash string, next service.SessionRecord) (service.UserRecord, error) {
+	var user service.UserRecord
+	var reused bool
+	err := r.withAuthTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		userID, err := refreshSessionUser(ctx, tx, hash)
+		if err != nil {
+			return err
+		}
+		user, err = (AuthRepository{DB: tx}).findUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1 FOR UPDATE`, userID)
+		if err != nil {
+			return err
+		}
+		var session service.SessionRecord
+		err = tx.QueryRow(ctx, `SELECT id, expires_at, revoked_at FROM sessions WHERE token = $1 AND user_id = $2 FOR UPDATE`, hash, userID).Scan(&session.ID, &session.ExpiresAt, &session.RevokedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return service.ErrSessionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !time.Now().UTC().Before(session.ExpiresAt) {
+			return service.ErrSessionNotFound
+		}
+		if session.RevokedAt != nil {
+			reused = true
+			return revokeUserSessionsDBTX(ctx, tx, userID)
+		}
+		if err = (AuthRepository{DB: tx}).RevokeSession(ctx, session.ID, time.Now().UTC()); err != nil {
+			return err
+		}
+		next.UserID = userID
+		return (AuthRepository{DB: tx}).CreateSession(ctx, next)
+	})
+	if err == nil && reused {
+		return service.UserRecord{}, service.ErrRefreshReuse
+	}
+	return user, err
+}
+
+func refreshSessionUser(ctx context.Context, tx pgx.Tx, hash string) (uuid.UUID, error) {
+	var userID uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT user_id FROM sessions WHERE token = $1`, hash).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, service.ErrSessionNotFound
+	}
+	return userID, err
+}
+
+func (r AuthRepository) ChangePasswordAtomic(ctx context.Context, userID uuid.UUID, oldHash, newHash string) error {
+	return r.withAuthTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var current string
+		if err := tx.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&current); err != nil {
+			return err
+		}
+		if current != oldHash {
+			return service.ErrCurrentPassword
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, newHash); err != nil {
+			return err
+		}
+		return revokeUserSessionsDBTX(ctx, tx, userID)
+	})
+}
+
+func (r AuthRepository) CreateResetVerifier(ctx context.Context, token string, userID uuid.UUID, ttl time.Duration) error {
+	if r.DB == nil {
+		return errors.New("auth database unavailable")
+	}
+	verifier := sha256.Sum256([]byte(token))
+	_, err := r.DB.Exec(ctx, `INSERT INTO auth_reset_tokens (verifier, user_id, expires_at) VALUES ($1, $2, $3)`, verifier[:], userID, time.Now().UTC().Add(ttl))
+	return err
+}
+
+func (r AuthRepository) ResetPasswordAtomic(ctx context.Context, token, newHash string) error {
+	verifier := sha256.Sum256([]byte(token))
+	return r.withAuthTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var userID uuid.UUID
+		err := tx.QueryRow(ctx, `DELETE FROM auth_reset_tokens WHERE verifier = $1 AND expires_at > statement_timestamp() RETURNING user_id`, verifier[:]).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return service.ErrResetTokenInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, newHash); err != nil {
+			return err
+		}
+		return revokeUserSessionsDBTX(ctx, tx, userID)
+	})
 }

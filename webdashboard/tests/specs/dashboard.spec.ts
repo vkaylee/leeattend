@@ -13,7 +13,6 @@ test.describe("Standalone Desktop Dashboard Contracts", () => {
     // Default widgets should be rendered
     await expect(page.getByTestId("desktop-widget-quick-punch")).toBeVisible();
     await expect(page.getByTestId("desktop-widget-quick-shortcuts")).toBeVisible();
-    await expect(page.getByTestId("desktop-widget-system-health")).toBeVisible();
   });
 
   test("shows the loading skeleton while permissions are pending", async ({ page }) => {

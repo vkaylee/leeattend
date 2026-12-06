@@ -25,7 +25,7 @@ func TestRunHealthcheck(t *testing.T) {
 
 func TestHealthRoutesMounted(t *testing.T) {
 	mux := chi.NewRouter()
-	h := health.NewHandler(Version, nil, nil)
+	h := health.NewHandler(Version, nil)
 	h.SetLive(true)
 	mux.HandleFunc("GET /health", h.Liveness)
 	mux.HandleFunc("GET /health/ready", h.Readiness)

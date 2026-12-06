@@ -7,26 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
 )
-
-type recordingSessionRevoker struct {
-	revokedUsers []uuid.UUID
-	err          error
-}
-
-func (r *recordingSessionRevoker) SetUserRevocation(_ context.Context, userID uuid.UUID, _ time.Duration) error {
-	if r.err != nil {
-		return r.err
-	}
-	r.revokedUsers = append(r.revokedUsers, userID)
-	return nil
-}
 
 func TestIntegrationTenuresV2_PermanentCodeOwnershipAndLifecycle(t *testing.T) {
 	pool, ctx := requireTenureIntegrationDatabase(t)
@@ -37,16 +23,13 @@ func TestIntegrationTenuresV2_PermanentCodeOwnershipAndLifecycle(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	scope := seedAtomicWriteScope(t, ctx, tx)
-	revoker := &recordingSessionRevoker{}
 	empRepo := EmployeeRepository{
 		DB:      tx,
 		BeginTx: func(context.Context) (service.TxBeginner, error) { return tx, nil },
-		Revoker: revoker,
 	}
 	employmentRepo := EmploymentRepository{
 		DB:      tx,
 		BeginTx: func(context.Context) (TxBeginner, error) { return tx, nil },
-		Revoker: revoker,
 	}
 
 	userA := uuid.New()
@@ -111,8 +94,9 @@ func TestIntegrationTenuresV2_PermanentCodeOwnershipAndLifecycle(t *testing.T) {
 	if !termB.RelationshipClosed || !termB.TenureClosed || !termB.SessionsRevoked {
 		t.Fatalf("last employer terminate = %+v, want all true", termB)
 	}
-	if len(revoker.revokedUsers) != 1 || revoker.revokedUsers[0] != userA {
-		t.Fatalf("revoked users = %v, want [%s]", revoker.revokedUsers, userA)
+	var version int64
+	if err := tx.QueryRow(ctx, `SELECT auth_version FROM users WHERE id = $1`, userA).Scan(&version); err != nil || version != 1 {
+		t.Fatalf("auth version = %d, want 1 (err=%v)", version, err)
 	}
 	var openSessions int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, userA).Scan(&openSessions); err != nil || openSessions != 0 {
@@ -184,8 +168,7 @@ func TestIntegrationTenuresV2_ESSDocumentIsolationAndUnlinkAuditTrail(t *testing
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	scope := seedAtomicWriteScope(t, ctx, tx)
-	revoker := &recordingSessionRevoker{}
-	rbacRepo := OrganizationRBACRepository{SystemDB: tx, Revoker: revoker}
+	rbacRepo := OrganizationRBACRepository{SystemDB: tx}
 	essRepo := ESSRepository{DB: tx}
 
 	empID := uuid.New()
@@ -293,8 +276,9 @@ func TestIntegrationTenuresV2_ESSDocumentIsolationAndUnlinkAuditTrail(t *testing
 	if t2User != nil {
 		t.Fatalf("open tenure2 user_id not cleared: got %v", t2User)
 	}
-	if len(revoker.revokedUsers) != 1 || revoker.revokedUsers[0] != userNew {
-		t.Fatalf("revoked users after unlink = %v, want [%s]", revoker.revokedUsers, userNew)
+	var version int64
+	if err := tx.QueryRow(ctx, `SELECT auth_version FROM users WHERE id = $1`, userNew).Scan(&version); err != nil || version != 1 {
+		t.Fatalf("auth version after unlink = %d, want 1 (err=%v)", version, err)
 	}
 	_ = scope
 }

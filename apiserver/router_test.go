@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,22 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/domain/ids"
 	httpinfra "github.com/vkaylee/leeattend/apiserver/internal/infra/http"
 )
+
+// routerTestLimiter exercises route wiring; PostgreSQL atomicity is covered by integration tests.
+type routerTestLimiter struct {
+	mu     sync.Mutex
+	counts map[string]uint64
+}
+
+func (l *routerTestLimiter) CheckRateLimit(_ context.Context, key string, _ uint64) (uint64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts == nil {
+		l.counts = make(map[string]uint64)
+	}
+	l.counts[key]++
+	return l.counts[key], nil
+}
 
 func TestRegisterRoutePreservesPathValue(t *testing.T) {
 	router := chi.NewRouter()
@@ -176,7 +193,7 @@ func TestBuildRouterPreservesPublicProtectedESSAndWebSocketScopes(t *testing.T) 
 		AllowedOrigins:      []string{"https://example.test"},
 	}
 	logger := slog.New(slog.NewTextHandler(httptest.NewRecorder(), nil))
-	router := buildRouter(cfg, nil, nil, &api.AuthHandler{}, logger)
+	router := buildRouter(cfg, nil, &routerTestLimiter{}, &api.AuthHandler{}, logger)
 
 	tests := []struct {
 		name   string
@@ -207,7 +224,7 @@ func TestBuildRouterReturns404And405ForUnknownAndWrongMethods(t *testing.T) {
 		RateLimitMaxWrite:   1000,
 		RateLimitWindowSecs: 60,
 	}
-	router := buildRouter(cfg, nil, nil, &api.AuthHandler{}, slog.Default())
+	router := buildRouter(cfg, nil, &routerTestLimiter{}, &api.AuthHandler{}, slog.Default())
 	for _, test := range []struct {
 		name   string
 		method string
@@ -227,7 +244,7 @@ func TestBuildRouterReturns404And405ForUnknownAndWrongMethods(t *testing.T) {
 	}
 }
 
-func TestBuildRouterReadinessNilDependenciesRemainDegradedOnlyByRedis(t *testing.T) {
+func TestBuildRouterReadinessMissingDatabaseFailsClosed(t *testing.T) {
 	cfg := &config.Config{
 		JWTSecret:           config.JWTSecret("test-secret-at-least-32-chars-long-for-jwt!!"),
 		S3EndpointURL:       "://invalid",
@@ -235,11 +252,11 @@ func TestBuildRouterReadinessNilDependenciesRemainDegradedOnlyByRedis(t *testing
 		RateLimitMaxWrite:   1000,
 		RateLimitWindowSecs: 60,
 	}
-	router := buildRouter(cfg, nil, nil, &api.AuthHandler{}, slog.Default())
+	router := buildRouter(cfg, nil, &routerTestLimiter{}, &api.AuthHandler{}, slog.Default())
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("readiness status = %d, want 200: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("readiness status = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
 	var body struct {
 		Checks map[string]string `json:"checks"`
@@ -247,8 +264,8 @@ func TestBuildRouterReadinessNilDependenciesRemainDegradedOnlyByRedis(t *testing
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode readiness response: %v", err)
 	}
-	if body.Checks["database"] != "ok" || body.Checks["redis"] != "disabled" {
-		t.Fatalf("readiness checks = %#v, want database=ok redis=disabled", body.Checks)
+	if body.Checks["database"] != "error" || len(body.Checks) != 1 {
+		t.Fatalf("readiness checks = %#v, want database=error only", body.Checks)
 	}
 }
 
@@ -262,7 +279,7 @@ func TestBuildRouterEmployeeMatchAuthAndRateLimit(t *testing.T) {
 		RateLimitMaxWrite:        30,
 		RateLimitWindowSecs:      60,
 	}
-	router := buildRouter(cfg, nil, nil, &api.AuthHandler{}, slog.Default())
+	router := buildRouter(cfg, nil, &routerTestLimiter{}, &api.AuthHandler{}, slog.Default())
 
 	unauthRec := httptest.NewRecorder()
 	router.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/api/v1/employees/match", bytes.NewBufferString(`{}`)))

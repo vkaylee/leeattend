@@ -291,26 +291,25 @@ func TestMonitorOverview_Auth(t *testing.T) {
 	}
 }
 
+func TestMonitorReliabilityNoObservationsIsUnknown(t *testing.T) {
+	now := time.Now()
+	r := buildMonitorReliability(0, 0, MonitorMetricWindow{}, now)
+	if r.SuccessRate.Value != nil || r.FailureRate.Value != nil || r.SuccessRate.Unknown == nil || r.FailureRate.Unknown == nil {
+		t.Fatal("empty observation window must not report success")
+	}
+}
+
 func TestMonitorOverview_BuildOperationalSnapshot(t *testing.T) {
 	handler := MonitorHandler{}
 	snapshot, err := handler.buildOperationalSnapshot(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if snapshot.Reliability == nil {
-		t.Fatalf("expected snapshot.Reliability to be non-nil")
+	if snapshot.Reliability != nil || snapshot.QueueHealth.DepthTotal.Value != nil {
+		t.Fatal("unavailable queue must not report measured metrics")
 	}
-	if snapshot.Reliability.SuccessRate.Value == nil || *snapshot.Reliability.SuccessRate.Value < 0 {
-		t.Fatalf("expected valid success_rate metric value")
-	}
-	if snapshot.Reliability.FailureRate.Value == nil || *snapshot.Reliability.FailureRate.Value < 0 {
-		t.Fatalf("expected valid failure_rate metric value")
-	}
-	if snapshot.Reliability.ConsecutiveFailures.Value == nil {
-		t.Fatalf("expected valid consecutive_failures metric value")
-	}
-	if snapshot.QueueHealth.DepthTotal.Value == nil {
-		t.Fatalf("expected valid depth_total metric value")
+	if snapshot.Quality.DataQuality != "degraded" || snapshot.Quality.Queue.ErrorCode == nil {
+		t.Fatal("unavailable queue requires explicit degraded quality and error code")
 	}
 }
 
@@ -327,7 +326,7 @@ func (m *mockMonitorOutboxRepo) GetOutboxTelemetry(_ context.Context) (MonitorOu
 	return m.telemetry, nil
 }
 
-func TestMonitorOverview_OutboxTelemetrySeparatedFromRedis(t *testing.T) {
+func TestMonitorOverview_QueueUnavailableIsNotZero(t *testing.T) {
 	oldestQueuedAt := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
 	oldestJobID := uuid.New()
 	repo := &mockMonitorOutboxRepo{
@@ -344,20 +343,28 @@ func TestMonitorOverview_OutboxTelemetrySeparatedFromRedis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildOperationalSnapshot: %v", err)
 	}
-	if snapshot.PendingTasks == nil || *snapshot.PendingTasks != 0 {
-		t.Fatalf("Redis PendingTasks = %v, want 0 (must not mix Postgres outbox counts into Redis counters)", snapshot.PendingTasks)
+	if snapshot.PendingTasks != nil || snapshot.Quality.Queue.Status != "unavailable" {
+		t.Fatalf("unavailable queue reported as measured: %+v", snapshot.Quality)
 	}
+	assertIsolatedOutboxTelemetry(t, snapshot, oldestJobID)
+	if snapshot.Dependencies.OutboxSweeper.Status != "unavailable" {
+		t.Fatalf("backlog does not establish sweeper health: %+v", snapshot.Dependencies.OutboxSweeper)
+	}
+}
+
+func assertIsolatedOutboxTelemetry(t *testing.T, snapshot MonitorOperationalSnapshot, oldestJobID uuid.UUID) {
+	t.Helper()
 	if snapshot.Outbox.Status != "available" || snapshot.Outbox.Source != "postgres.outbox_jobs" || len(snapshot.Outbox.TaskTypeReliability) != 1 || snapshot.Outbox.TaskTypeReliability[0].DeadLetter != 2 {
 		t.Fatalf("unexpected outbox telemetry: %+v", snapshot.Outbox)
 	}
 	if len(snapshot.JobTypeStats) != 0 || snapshot.OldestQueuedJob != nil || snapshot.Outbox.OldestQueuedJob == nil || snapshot.Outbox.OldestQueuedJob.JobID != oldestJobID {
 		t.Fatalf("outbox data mixed with other queues: %+v", snapshot)
 	}
-	if snapshot.Dependencies.OutboxSweeper.Status != "unavailable" {
-		t.Fatalf("backlog does not establish sweeper health: %+v", snapshot.Dependencies.OutboxSweeper)
-	}
+}
 
-	repo.err = errors.New("db timeout")
+func TestMonitorOverview_OutboxUnavailable(t *testing.T) {
+	repo := &mockMonitorOutboxRepo{mockMonitorRepo: newMockMonitorRepo(), err: errors.New("db timeout")}
+	handler := MonitorHandler{Repo: repo}
 	errSnap, err := handler.buildOperationalSnapshot(context.Background())
 	if err != nil {
 		t.Fatalf("buildOperationalSnapshot on error: %v", err)

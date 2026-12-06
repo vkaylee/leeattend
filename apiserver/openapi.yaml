@@ -2567,6 +2567,50 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  "/api/v1/employee-import-jobs/{job_id}":
+    get:
+      operationId: get_api_v1_employee_import_jobs_job_id
+      tags: [runtime]
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Persisted import status; results exist only after committed completion
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, status, result]
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [pending, processing, completed, failed]
+                  result:
+                    type: object
+                    nullable: true
+                    required: [success_count]
+                    properties:
+                      success_count:
+                        type: integer
+                        minimum: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   "/api/v1/employees/import-termination/confirm":
     post:
       operationId: post_api_v1_employees_import_termination_confirm
@@ -16631,8 +16675,6 @@ components:
           $ref: '#/components/schemas/MonitorDependencyHealth'
         postgres:
           $ref: '#/components/schemas/MonitorDependencyHealth'
-        redis:
-          $ref: '#/components/schemas/MonitorDependencyHealth'
         worker_process:
           $ref: '#/components/schemas/MonitorDependencyHealth'
       required:
@@ -16642,7 +16684,6 @@ components:
         - memory
         - outbox_sweeper
         - postgres
-        - redis
         - worker_process
     MonitorDurableJobsSection:
       properties:
@@ -17004,7 +17045,7 @@ components:
           $ref: '#/components/schemas/MonitorSourceHealth'
         freshness:
           type: string
-        redis:
+        queue:
           $ref: '#/components/schemas/MonitorSourceHealth'
         snapshot_sequence:
           type: string
@@ -17018,7 +17059,7 @@ components:
         - data_quality
         - durable_db
         - freshness
-        - redis
+        - queue
         - snapshot_sequence
         - unknown_fields
         - worker_heartbeats

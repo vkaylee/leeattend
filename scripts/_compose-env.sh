@@ -30,7 +30,7 @@ if [[ -z "${TOOLBOX_COMPOSE_CMD:-}" ]]; then
         return 1
     fi
     # The test Compose file is self-contained; enable both infrastructure and application profiles.
-    export TOOLBOX_COMPOSE_CMD="$_ENGINE -p leeattend-test --profile infra-db --profile infra-redis --profile api --profile frontend -f $PROJECT_ROOT/.compose/docker-compose.test.yml"
+    export TOOLBOX_COMPOSE_CMD="$_ENGINE -p leeattend-test --profile infra-db --profile api --profile frontend -f $PROJECT_ROOT/.compose/docker-compose.test.yml"
 fi
 
 unset _TOOLBOX_DIR _ENGINE

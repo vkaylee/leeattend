@@ -49,10 +49,10 @@ leeattend_bootstrap_env() {
     # Profile Injection: Ensure podman-compose sees services in profiles
     if [[ -z "${PROFILES:-}" ]]; then
         case "${MODE:-all}" in
-            api) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile infra-db --profile infra-redis" ;;
-            integration) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile int-api --profile infra-db --profile infra-redis" ;;
+            api) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile infra-db" ;;
+            integration) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile int-api --profile infra-db" ;;
             web) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-web --profile unit-web --profile e2e-web" ;;
-            all) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile int-api --profile lint-web --profile unit-web --profile e2e-web --profile infra-db --profile infra-redis" ;;
+            all) export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --profile lint-api --profile unit-api --profile int-api --profile lint-web --profile unit-web --profile e2e-web --profile infra-db" ;;
         esac
     else
         export DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD $PROFILES"

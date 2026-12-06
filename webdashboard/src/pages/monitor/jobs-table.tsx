@@ -438,7 +438,7 @@ export function JobsTable({ uniqueTypes, t }: JobsTableProps) {
   }, [data]);
   const firstPage = data?.pages[0];
   const durableJobsUnavailable = firstPage?.durable_jobs?.status === "unavailable";
-  const redisJobsUnavailable = firstPage?.quality?.redis?.status === "unavailable";
+  const queueJobsUnavailable = firstPage?.quality?.queue?.status === "unavailable";
   const mobileLoadMoreRef = useInfiniteScroll<HTMLDivElement>({ fetchNextPage: () => { void fetchNextPage(); }, hasNextPage, isFetchingNextPage });
   const { onClickCapture: handleHorizontalDragClick, setRef: setHorizontalDragScrollRef } = useHorizontalDragScroll<HTMLDivElement>();
   const closeDrawer = () => { setSelectedJob(null); setSelectedDurableJob(null); };
@@ -450,7 +450,7 @@ export function JobsTable({ uniqueTypes, t }: JobsTableProps) {
         <JobFilters searchTerm={searchTerm} setSearchTerm={setSearchTerm} setStatusFilter={setStatusFilter} setTypeFilter={setTypeFilter} statusFilter={statusFilter} t={t} typeFilter={typeFilter} uniqueTypes={uniqueTypes} />
         <ResponsiveTable<RecentJob>
           data={jobs}
-          emptyState={{ icon: <Briefcase className="h-10 w-10" />, title: redisJobsUnavailable ? t("monitor.metric_unavailable", { defaultValue: "Recent jobs source unavailable" }) : t("monitor.no_matching_jobs", { defaultValue: "No jobs match your search filters" }) }}
+          emptyState={{ icon: <Briefcase className="h-10 w-10" />, title: queueJobsUnavailable ? t("monitor.metric_unavailable", { defaultValue: "Recent jobs source unavailable" }) : t("monitor.no_matching_jobs", { defaultValue: "No jobs match your search filters" }) }}
           getCardKey={(job) => job.job_id}
           isLoading={isLoading}
           mobileFooter={hasNextPage ? <div className="flex min-h-10 items-center justify-center" ref={mobileLoadMoreRef}>{isFetchingNextPage ? <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{t("common.loading")}</span> : null}</div> : undefined}

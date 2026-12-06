@@ -22,9 +22,9 @@ fi
 "${COMPOSE[@]}" --env-file "$VALIDATION_ENV_FILE" -f docker-compose.yml config >/dev/null
 "${COMPOSE[@]}" -f .compose/docker-compose.dev.yml config >/dev/null
 PROJECT_ROOT="$ROOT" "${COMPOSE[@]}" \
-  --profile infra-db --profile infra-redis --profile int-go --profile web \
+  --profile infra-db --profile int-go --profile web \
   -f .compose/docker-compose.test.yml config >/dev/null
 PROJECT_ROOT="$ROOT" "${COMPOSE[@]}" \
-  --profile infra-db --profile infra-redis --profile int-go --profile web \
+  --profile infra-db --profile int-go --profile web \
   -f .compose/docker-compose.test.yml -f .compose/docker-compose.ci.yml config >/dev/null
 printf '%s\n' 'Compose configuration valid: production, development, test, CI'

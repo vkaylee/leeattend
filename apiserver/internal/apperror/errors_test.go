@@ -16,7 +16,6 @@ func TestStatusCodesAndErrorCodes(t *testing.T) {
 		wantInternal bool
 	}{
 		{Database(errors.New("db down")), http.StatusInternalServerError, CodeDatabaseError, true},
-		{Redis(errors.New("redis timeout")), http.StatusInternalServerError, CodeRedisError, true},
 		{Internal(errors.New("fatal")), http.StatusInternalServerError, CodeInternalError, true},
 		{BackgroundJob(errors.New("queue fail")), http.StatusInternalServerError, CodeBackgroundJobError, true},
 		{Template(errors.New("render fail")), http.StatusInternalServerError, CodeTemplateError, true},
@@ -201,11 +200,11 @@ func TestGoldenJSONSpecifications(t *testing.T) {
 	// 3.10 Service Unavailable (503)
 	t.Run("3.10 Service Unavailable", func(t *testing.T) {
 		err := ServiceUnavailableArgs(KeyServiceUnavailable, map[string]string{
-			"details": "This feature requires Redis for background processing",
+			"details": "Background processing is temporarily unavailable",
 		})
 		_, env := ToWireEnvelope(err, "vi")
 		bytes, _ := json.Marshal(env)
-		want := `{"error":{"code":"SERVICE_UNAVAILABLE","message":"Dịch vụ hiện không khả dụng.: This feature requires Redis for background processing"}}`
+		want := `{"error":{"code":"SERVICE_UNAVAILABLE","message":"Dịch vụ hiện không khả dụng.: Background processing is temporarily unavailable"}}`
 		if string(bytes) != want {
 			t.Errorf("got %s, want %s", string(bytes), want)
 		}

@@ -20,7 +20,7 @@ type mockRateLimiterBackend struct {
 
 func (m *mockRateLimiterBackend) CheckRateLimit(_ context.Context, key string, _ uint64) (uint64, error) {
 	if m.shouldErr {
-		return 0, errors.New("redis timeout")
+		return 0, errors.New("database timeout")
 	}
 	if m.counts == nil {
 		m.counts = make(map[string]uint64)
@@ -131,7 +131,7 @@ func TestRateLimitMiddleware_IdentityResolution(t *testing.T) {
 	}
 }
 
-func TestRateLimitMiddleware_FallbackOnBackendError(t *testing.T) {
+func TestRateLimitMiddleware_BackendErrorFailsClosed(t *testing.T) {
 	backend := &mockRateLimiterBackend{shouldErr: true}
 	cfg := RateLimitConfig{MaxReadRequests: 2, MaxWriteRequests: 1, WindowSecs: 10}
 	mw := RateLimitMiddleware(cfg, "secret", backend)
@@ -140,27 +140,10 @@ func TestRateLimitMiddleware_FallbackOnBackendError(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Hit 1: allowed via in-memory fallback
-	req1 := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
-	rec1 := httptest.NewRecorder()
-	handler.ServeHTTP(rec1, req1)
-	if rec1.Code != http.StatusOK {
-		t.Fatalf("expected 200 on first hit, got %d", rec1.Code)
-	}
-
-	// Hit 2: allowed
-	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
-	rec2 := httptest.NewRecorder()
-	handler.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("expected 200 on second hit, got %d", rec2.Code)
-	}
-
-	// Hit 3: rate limited
-	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
-	rec3 := httptest.NewRecorder()
-	handler.ServeHTTP(rec3, req3)
-	if rec3.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 on third hit, got %d", rec3.Code)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on backend failure, got %d", rec.Code)
 	}
 }

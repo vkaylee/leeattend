@@ -6,9 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
+	"github.com/vkaylee/leeattend/apiserver/internal/apperror"
 	"github.com/vkaylee/leeattend/apiserver/internal/auth"
 )
 
@@ -30,47 +29,7 @@ type RateLimiterBackend interface {
 	CheckRateLimit(context.Context, string, uint64) (uint64, error)
 }
 
-type inMemoryBucket struct {
-	count     uint64
-	expiresAt time.Time
-}
-
-type inMemoryRateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]inMemoryBucket
-}
-
-func newInMemoryRateLimiter() *inMemoryRateLimiter {
-	return &inMemoryRateLimiter{buckets: make(map[string]inMemoryBucket)}
-}
-
-func (m *inMemoryRateLimiter) check(key string, windowSecs uint64) uint64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	now := time.Now()
-	bucket, ok := m.buckets[key]
-	if !ok || now.After(bucket.expiresAt) {
-		m.buckets[key] = inMemoryBucket{
-			count:     1,
-			expiresAt: now.Add(time.Duration(windowSecs) * time.Second),
-		}
-		if len(m.buckets) > 10000 {
-			for candidateKey, candidate := range m.buckets {
-				if now.After(candidate.expiresAt) {
-					delete(m.buckets, candidateKey)
-				}
-			}
-		}
-		return 1
-	}
-
-	bucket.count++
-	m.buckets[key] = bucket
-	return bucket.count
-}
-
-// RateLimitMiddleware enforces method-based rate limiting with Redis and in-memory fallback.
+// RateLimitMiddleware enforces method-based rate limiting and fails closed on backend failure.
 func RateLimitMiddleware(cfg RateLimitConfig, jwtSecret string, backend RateLimiterBackend) Middleware {
 	if cfg.MaxReadRequests == 0 {
 		cfg.MaxReadRequests = 120
@@ -81,8 +40,6 @@ func RateLimitMiddleware(cfg RateLimitConfig, jwtSecret string, backend RateLimi
 	if cfg.WindowSecs == 0 {
 		cfg.WindowSecs = 60
 	}
-
-	fallback := newInMemoryRateLimiter()
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,17 +60,14 @@ func RateLimitMiddleware(cfg RateLimitConfig, jwtSecret string, backend RateLimi
 			}
 			key := "rate:" + identity + ":" + tier + ":" + path
 
-			var count uint64
-			var checked bool
-			if backend != nil {
-				candidate, err := backend.CheckRateLimit(r.Context(), key, cfg.WindowSecs)
-				if err == nil {
-					count = candidate
-					checked = true
-				}
+			if backend == nil {
+				apperror.WriteError(w, r, apperror.ServiceUnavailable(apperror.KeyServiceUnavailable))
+				return
 			}
-			if !checked {
-				count = fallback.check(key, cfg.WindowSecs)
+			count, err := backend.CheckRateLimit(r.Context(), key, cfg.WindowSecs)
+			if err != nil {
+				apperror.WriteError(w, r, apperror.ServiceUnavailable(apperror.KeyServiceUnavailable))
+				return
 			}
 
 			if count > limit {

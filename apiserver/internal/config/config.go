@@ -40,13 +40,6 @@ func (s S3SecretKey) String() string   { return "[REDACTED]" }
 func (s S3SecretKey) GoString() string { return "[REDACTED]" }
 func (s S3SecretKey) Expose() string   { return string(s) }
 
-// RedisURL holds the Redis connection string.
-type RedisURL Secret
-
-func (s RedisURL) String() string   { return "[REDACTED]" }
-func (s RedisURL) GoString() string { return "[REDACTED]" }
-func (s RedisURL) Expose() string   { return string(s) }
-
 // ConnectionURL holds a database connection string which may embed credentials.
 type ConnectionURL Secret
 
@@ -114,9 +107,6 @@ type Config struct {
 	DBWorkerAcquireTimeoutSecs int
 	PgBouncerHost              string
 	PgBouncerPort              int
-
-	// 2.3 Redis
-	RedisURL RedisURL
 
 	// 2.4 Security
 	JWTSecret                JWTSecret
@@ -356,16 +346,6 @@ func LoadWithLookup(lookup LookupEnvFunc) (*Config, error) {
 	}
 	pgBouncerPort := getInt("PGBOUNCER_PORT", 5432, 1, 65535, "PGPORT")
 
-	// 2.3 Redis Category
-	redisRaw, ok := get("REDIS_URL")
-	if !ok {
-		addErr("REDIS_URL", "is required but not set")
-	} else {
-		if !strings.HasPrefix(redisRaw, "redis://") && !strings.HasPrefix(redisRaw, "rediss://") {
-			addErr("REDIS_URL", "must start with 'redis://' or 'rediss://'")
-		}
-	}
-
 	// 2.4 Security Category
 	jwtSecretRaw, ok := get("JWT_SECRET")
 	if !ok {
@@ -379,8 +359,8 @@ func LoadWithLookup(lookup LookupEnvFunc) (*Config, error) {
 	}
 
 	identityLookupHMACSecretRaw, ok := get("IDENTITY_LOOKUP_HMAC_SECRET")
-	if ok && len(identityLookupHMACSecretRaw) < 32 {
-		addErr("IDENTITY_LOOKUP_HMAC_SECRET", "must be at least 32 bytes when configured")
+	if !ok || len(identityLookupHMACSecretRaw) < 32 {
+		addErr("IDENTITY_LOOKUP_HMAC_SECRET", "is required and must be at least 32 bytes")
 	}
 
 	encryptionKeysRaw, ok := get("ENCRYPTION_KEYS_JSON")
@@ -543,7 +523,6 @@ func LoadWithLookup(lookup LookupEnvFunc) (*Config, error) {
 		DBWorkerAcquireTimeoutSecs: dbWorkerAcquireTimeoutSecs,
 		PgBouncerHost:              pgBouncerHost,
 		PgBouncerPort:              pgBouncerPort,
-		RedisURL:                   RedisURL(redisRaw),
 		JWTSecret:                  JWTSecret(jwtSecretRaw),
 		IdentityLookupHMACSecret:   Secret(identityLookupHMACSecretRaw),
 		EncryptionKeysJSON:         EncryptionKeysJSON(encryptionKeysRaw),
@@ -591,7 +570,6 @@ func (c *Config) RedactedSummary() string {
 	b.WriteString(fmt.Sprintf("DB Primary: %s\n", maskConnectionURL(string(c.DBPrimaryURL))))
 	b.WriteString(fmt.Sprintf("DB Pooler TX: %s\n", maskConnectionURL(string(c.DBPoolerTxURL))))
 	b.WriteString(fmt.Sprintf("DB Pooler SESS: %s\n", maskConnectionURL(string(c.DBPoolerSessURL))))
-	b.WriteString(fmt.Sprintf("Redis: %s\n", maskConnectionURL(string(c.RedisURL))))
 	b.WriteString(fmt.Sprintf("Allowed Origins: %s\n", strings.Join(c.AllowedOrigins, ", ")))
 	b.WriteString(fmt.Sprintf("S3 Endpoint: %s (Bucket: %s)\n", c.S3EndpointURL, c.S3BucketName))
 	b.WriteString(fmt.Sprintf("Worker Concurrency: %d, Retries: %d\n", c.WorkerMaxConcurrentJobs, c.WorkerMaxRetries))

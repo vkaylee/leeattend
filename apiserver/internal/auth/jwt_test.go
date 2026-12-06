@@ -90,8 +90,21 @@ func TestInvalidSignatureRejection(t *testing.T) {
 	}
 }
 
+func TestMissingAuthVersionRejected(t *testing.T) {
+	claims := jwt.RegisteredClaims{Subject: uuid.NewString(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute))}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyTokenClaims(token, testSecret); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("got %v, want invalid token", err)
+	}
+}
+
 func TestInvalidSubjectRejection(t *testing.T) {
+	version := int64(0)
 	claims := Claims{
+		AuthVersion: &version,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   "not-a-valid-uuid",
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(10 * time.Minute)),
@@ -104,42 +117,5 @@ func TestInvalidSubjectRejection(t *testing.T) {
 	_, err := VerifyToken(tokenStr, testSecret)
 	if !errors.Is(err, ErrInvalidSubject) {
 		t.Errorf("expected ErrInvalidSubject, got: %v", err)
-	}
-}
-
-func TestRefreshTokenMetadataAndKeyFormatting(t *testing.T) {
-	refreshToken := NewRefreshToken()
-	if _, err := uuid.Parse(refreshToken); err != nil {
-		t.Errorf("NewRefreshToken should produce valid UUID v4: %v", err)
-	}
-
-	if key := RotatedTokenKey(refreshToken); key != "jwt:rotated:"+refreshToken {
-		t.Errorf("RotatedTokenKey mismatch: %s", key)
-	}
-
-	dummyJWT := "header.payload.signaturesig123"
-	if sig := ExtractTokenSignature(dummyJWT); sig != "signaturesig123" {
-		t.Errorf("ExtractTokenSignature mismatch: %s", sig)
-	}
-
-	if key := RevokedSignatureKey(dummyJWT); key != "jwt:revoked:signaturesig123" {
-		t.Errorf("RevokedSignatureKey mismatch: %s", key)
-	}
-
-	userID := ids.UserID(uuid.New())
-	if key := UserRevokedAtKey(userID); key != "user:revoked_at:"+userID.String() {
-		t.Errorf("UserRevokedAtKey mismatch: %s", key)
-	}
-
-	// Revocation timestamp comparison: if iat < revokedAt -> revoked
-	iat := time.Now().Add(-10 * time.Minute)
-	revokedAt := time.Now().Add(-5 * time.Minute)
-	if !IsTokenRevoked(iat, revokedAt) {
-		t.Error("expected token to be marked revoked when iat < revokedAt")
-	}
-
-	iatAfter := time.Now().Add(1 * time.Minute)
-	if IsTokenRevoked(iatAfter, revokedAt) {
-		t.Error("token issued after revocation should not be revoked")
 	}
 }

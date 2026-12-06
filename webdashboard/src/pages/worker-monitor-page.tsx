@@ -47,7 +47,6 @@ function localizeMonitorValue(t: TFunction, namespace: string, value: string): s
     "alert_severity.high": "High",
     "alert_severity.medium": "Medium",
     "alert_severity.low": "Low",
-    "alert_source.redis": "Redis",
     "alert_source.postgres": "PostgreSQL",
     "alert_status.active": "Active",
     "alert_status.acknowledged": "Acknowledged",
@@ -160,7 +159,7 @@ function SnapshotMetadata({ stats, t }: SnapshotMetadataProps) {
   const snapshotIsAvailable = quality.data_quality !== "unavailable";
   const snapshotAgeSeconds = snapshotIsAvailable ? stats.snapshot_age_seconds : null;
   const sourceQuality = [
-    [t("monitor.source_redis", { defaultValue: "Redis" }), quality.redis.status],
+    [t("monitor.source_queue", { defaultValue: "PostgreSQL queue" }), quality.queue.status],
     [t("monitor.source_workers", { defaultValue: "Worker heartbeats" }), quality.worker_heartbeats.status],
     [t("monitor.source_durable", { defaultValue: "Durable jobs" }), quality.durable_db.status],
   ] as const;
@@ -390,7 +389,7 @@ export default function WorkerMonitorPage() {
   const queuePressure = useQueuePressure(stats);
   const jobDistribution = useJobStatusDistribution(recentJobs);
   const workerHeartbeatsUnavailable = quality?.worker_heartbeats.status === "unavailable";
-  const recentJobsUnavailable = quality?.redis.status === "unavailable";
+  const recentJobsUnavailable = quality?.queue.status === "unavailable";
   const jobTypeStats = useMemo(() => stats?.job_type_stats ?? [], [stats?.job_type_stats]);
 
   const uniqueTypes = useMemo(() => {

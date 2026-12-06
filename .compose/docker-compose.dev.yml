@@ -46,33 +46,6 @@ services:
       db:
         condition: service_healthy
 
-  redis:
-    image: public.ecr.aws/docker/library/redis:7-alpine
-    command: ["redis-server"]
-    volumes:
-      - redis_dev_data:/data
-    networks: [backend]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  redisinsight:
-    image: ghcr.io/redis-developer/redisinsight:latest
-    pull_policy: missing
-    profiles: ["manual"]
-    ports:
-      - "5540:5540"
-    networks: [backend]
-    environment:
-      RI_REDIS_HOST: redis
-      RI_REDIS_PORT: 6379
-      RI_REDIS_ALIAS: LeeAttend-Redis
-    depends_on:
-      redis:
-        condition: service_healthy
-
   minio:
     image: docker.io/rustfs/rustfs:latest
     command: ["server", "/data"]
@@ -142,7 +115,6 @@ services:
       DB_READER_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@pgbouncer:6432/${DB_NAME:-leeattend}
       PGBOUNCER_HOST: pgbouncer
       PGBOUNCER_PORT: "6432"
-      REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-development_jwt_secret_change_me}
       IDENTITY_LOOKUP_HMAC_SECRET: ${IDENTITY_LOOKUP_HMAC_SECRET:-development_identity_hmac_secret_32b}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
@@ -171,8 +143,6 @@ services:
       db-migrate:
         condition: service_completed_successfully
       pgbouncer:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       minio:
         condition: service_healthy
@@ -226,7 +196,6 @@ networks:
 
 volumes:
   postgres_dev_data_v18:
-  redis_dev_data:
   minio_dev_data:
   webdashboard-node-modules:
   cloudbeaver_dev_data:

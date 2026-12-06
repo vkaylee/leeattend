@@ -175,7 +175,6 @@ export interface MonitorDependencyHealthSet {
   memory: MonitorDependencyHealth;
   outbox_sweeper: MonitorDependencyHealth;
   postgres: MonitorDependencyHealth;
-  redis: MonitorDependencyHealth;
   worker_process: MonitorDependencyHealth;
 }
 
@@ -188,7 +187,7 @@ export interface MonitorQuality {
   data_quality: string;
   durable_db: MonitorSourceHealth;
   freshness: string;
-  redis: MonitorSourceHealth;
+  queue: MonitorSourceHealth;
   snapshot_sequence: string;
   unknown_fields: string[];
   worker_heartbeats: MonitorSourceHealth;

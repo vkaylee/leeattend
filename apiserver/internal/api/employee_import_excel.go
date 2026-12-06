@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vkaylee/leeattend/apiserver/internal/domain/identity"
 )
 
 const maxEmployeeImportBytes int64 = 10 * 1024 * 1024
@@ -96,6 +98,16 @@ type xmlInline struct {
 func isXLSX(data []byte) bool { return len(data) >= 4 && bytes.Equal(data[:4], []byte("PK\x03\x04")) }
 func isXLS(data []byte) bool {
 	return len(data) >= 8 && bytes.Equal(data[:8], []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1})
+}
+
+// PrepareEmployeeImport applies the standard employee identity validation.
+func PrepareEmployeeImport(req CreateEmployeeRequest, hasher identity.Hasher) (CreateEmployeeRequest, error) {
+	return prepareCreateEmployeeRequest(req, hasher)
+}
+
+// ParseEmployeeImportWorkbook parses the employee creation template.
+func ParseEmployeeImportWorkbook(data []byte) ([]map[string]string, error) {
+	return parseEmployeeWorkbook(data, []string{"full_name", "employee_id_number", "hire_date", "phone", "date_of_birth", "national_id", "employer_id", "department_id", "primary_location_id"})
 }
 
 func parseEmployeeWorkbook(data []byte, expected []string) ([]map[string]string, error) {
@@ -268,15 +280,19 @@ func mapExcelRows(workbook excelWorkbook, expected []string) ([]map[string]strin
 		return nil, errInvalidExcel
 	}
 	sheet := workbook.sheets[best]
-	indexes := make(map[string]int, len(expected))
-	for index, cell := range sheet.rows[0].cells {
+	indexes := make(map[string]string, len(expected))
+	for _, cell := range sheet.rows[0].cells {
 		name := normalizeExcelHeader(cell.value)
 		for _, wanted := range expected {
 			if name == normalizeExcelHeader(wanted) {
 				if _, exists := indexes[wanted]; exists {
 					return nil, fmt.Errorf("duplicate header %s", wanted)
 				}
-				indexes[wanted] = index
+				column, ok := excelColumn(cell.ref)
+				if !ok {
+					return nil, errInvalidExcel
+				}
+				indexes[wanted] = column
 			}
 		}
 	}
@@ -292,9 +308,20 @@ func mapExcelRows(workbook excelWorkbook, expected []string) ([]map[string]strin
 	rows := make([]map[string]string, 0, len(sheet.rows)-1)
 	for _, row := range sheet.rows[1:] {
 		mapped := make(map[string]string, len(expected))
+		columns := make(map[string]string, len(row.cells))
+		for _, cell := range row.cells {
+			column, ok := excelColumn(cell.ref)
+			if !ok {
+				return nil, errInvalidExcel
+			}
+			if _, exists := columns[column]; exists {
+				return nil, errInvalidExcel
+			}
+			columns[column] = cell.value
+		}
 		for _, wanted := range expected {
-			if index, ok := indexes[wanted]; ok {
-				mapped[wanted] = cellAt(row.cells, index)
+			if column, ok := indexes[wanted]; ok {
+				mapped[wanted] = columns[column]
 			}
 		}
 		empty := true
@@ -311,11 +338,20 @@ func mapExcelRows(workbook excelWorkbook, expected []string) ([]map[string]strin
 	}
 	return rows, nil
 }
-func cellAt(cells []excelCell, index int) string {
-	if index < 0 || index >= len(cells) {
-		return ""
+func excelColumn(ref string) (string, bool) {
+	i := 0
+	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
+		i++
 	}
-	return cells[index].value
+	if i == 0 || i == len(ref) {
+		return "", false
+	}
+	for _, digit := range ref[i:] {
+		if digit < '0' || digit > '9' {
+			return "", false
+		}
+	}
+	return ref[:i], true
 }
 func normalizeExcelHeader(value string) string {
 	return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(value, "\ufeff")))

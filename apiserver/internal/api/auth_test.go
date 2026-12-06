@@ -17,6 +17,7 @@ import (
 type authTestRepository struct {
 	user     service.UserRecord
 	sessions map[string]service.SessionRecord
+	tokens   map[string]uuid.UUID
 }
 
 func (r *authTestRepository) FindUserByEmail(_ context.Context, email string) (service.UserRecord, error) {
@@ -104,7 +105,7 @@ func newAuthTestHandler(t *testing.T) (AuthHandler, *authTestRepository) {
 		user:     service.UserRecord{ID: uuid.New(), Email: "member@example.com", PasswordHash: hash, FullName: &member},
 		sessions: make(map[string]service.SessionRecord),
 	}
-	return AuthHandler{Service: service.AuthService{Repository: repo, JWTSecret: "test-secret-at-least-32-chars-long-for-jwt!!"}}, repo
+	return AuthHandler{Service: service.AuthService{Repository: repo, Limiter: testLoginLimiter{}, JWTSecret: "test-secret-at-least-32-chars-long-for-jwt!!"}}, repo
 }
 
 func TestAuthHandler_LoginSuccessSetsCookies(t *testing.T) {
@@ -174,30 +175,53 @@ func TestAuthHandler_LogoutRevokesSessionAndClearsCookies(t *testing.T) {
 	}
 }
 
-type recordingTokenStore struct {
-	tokens map[string]uuid.UUID
+func (r *authTestRepository) IssueSession(ctx context.Context, user service.UserRecord, s service.SessionRecord) (service.UserRecord, error) {
+	return r.user, r.CreateSession(ctx, s)
+}
+func (r *authTestRepository) RotateSession(ctx context.Context, hash string, s service.SessionRecord) (service.UserRecord, error) {
+	old, err := r.FindSessionByTokenHash(ctx, hash)
+	if err != nil {
+		return service.UserRecord{}, err
+	}
+	if old.RevokedAt != nil {
+		return service.UserRecord{}, service.ErrRefreshReuse
+	}
+	_ = r.RevokeSession(ctx, old.ID, time.Now())
+	s.UserID = old.UserID
+	return r.user, r.CreateSession(ctx, s)
+}
+func (r *authTestRepository) ChangePasswordAtomic(_ context.Context, id uuid.UUID, old, newHash string) error {
+	if r.user.ID != id || r.user.PasswordHash != old {
+		return service.ErrCurrentPassword
+	}
+	r.user.PasswordHash = newHash
+	return nil
+}
+func (r *authTestRepository) CreateResetVerifier(_ context.Context, token string, id uuid.UUID, _ time.Duration) error {
+	if r.tokens == nil {
+		r.tokens = make(map[string]uuid.UUID)
+	}
+	r.tokens[token] = id
+	return nil
+}
+func (r *authTestRepository) ResetPasswordAtomic(_ context.Context, token, hash string) error {
+	if _, ok := r.tokens[token]; !ok {
+		return service.ErrResetTokenInvalid
+	}
+	delete(r.tokens, token)
+	r.user.PasswordHash = hash
+	return nil
 }
 
-func (s *recordingTokenStore) CreateResetToken(_ context.Context, token string, uid uuid.UUID, _ time.Duration) error {
-	s.tokens[token] = uid
-	return nil
-}
-func (s *recordingTokenStore) ConsumeResetToken(_ context.Context, token string) (uuid.UUID, error) {
-	uid, ok := s.tokens[token]
-	if !ok {
-		return uuid.Nil, service.ErrResetTokenInvalid
-	}
-	delete(s.tokens, token)
-	return uid, nil
-}
-func (s *recordingTokenStore) SetUserRevocation(_ context.Context, _ uuid.UUID, _ time.Duration) error {
-	return nil
-}
+type testLoginLimiter struct{}
+
+func (testLoginLimiter) IsLocked(context.Context, string) (bool, error) { return false, nil }
+func (testLoginLimiter) RecordFailure(context.Context, string) error    { return nil }
+func (testLoginLimiter) ClearFailures(context.Context, string) error    { return nil }
 
 func TestAuthHandler_SelfService(t *testing.T) {
-	store := &recordingTokenStore{tokens: make(map[string]uuid.UUID)}
 	repo := &authTestRepository{sessions: make(map[string]service.SessionRecord)}
-	h := AuthHandler{Service: service.AuthService{Repository: repo, TokenStore: store, JWTSecret: "test-secret-at-least-32-chars-long-for-jwt!!"}}
+	h := AuthHandler{Service: service.AuthService{Repository: repo, JWTSecret: "test-secret-at-least-32-chars-long-for-jwt!!"}}
 
 	// 1. Register validates weakly
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewBufferString(`{"email":"bad","password":"short","full_name":"X"}`))
@@ -231,7 +255,7 @@ func TestAuthHandler_SelfService(t *testing.T) {
 
 	// 4. Reset password
 	var token string
-	for k := range store.tokens {
+	for k := range repo.tokens {
 		token = k
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/auth/reset-password", bytes.NewBufferString(`{"token":"`+token+`","new_password":"newSecret2!"}`))

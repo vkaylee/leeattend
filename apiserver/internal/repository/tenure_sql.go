@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
@@ -49,26 +48,16 @@ const sqlDisplayTenureLateral = `LEFT JOIN LATERAL (
 	LIMIT 1
 ) tenure ON TRUE`
 
-// SessionRevoker invalidates active JWT access tokens in Redis (matches redis.Client.SetUserRevocation).
-type SessionRevoker interface {
-	SetUserRevocation(ctx context.Context, userID uuid.UUID, ttl time.Duration) error
-}
-
-const sessionRevocationTTL = 15 * time.Minute
-
-// revokeUserSessionsDBTX revokes all refresh sessions in PostgreSQL and sets the Redis JWT revocation marker.
-// Fails closed if either step returns an error so callers inside a DB transaction roll back cleanly.
-func revokeUserSessionsDBTX(ctx context.Context, tx DBTX, revoker SessionRevoker, userID uuid.UUID) error {
+// revokeUserSessionsDBTX serializes issuance and revocation on the user row.
+func revokeUserSessionsDBTX(ctx context.Context, tx DBTX, userID uuid.UUID) error {
 	if userID == uuid.Nil {
 		return nil
 	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET auth_version = auth_version + 1 WHERE id = $1`, userID); err != nil {
+		return fmt.Errorf("increment auth version: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return fmt.Errorf("revoke db sessions: %w", err)
-	}
-	if revoker != nil {
-		if err := revoker.SetUserRevocation(ctx, userID, sessionRevocationTTL); err != nil {
-			return fmt.Errorf("revoke jwt cache: %w", err)
-		}
 	}
 	return nil
 }

@@ -135,8 +135,8 @@ func TestEmployeeImport_Upload_Success(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.JobID == uuid.Nil {
 		t.Fatalf("expected valid job_id, got %v", res)
 	}
-	if !repo.createdJob || !q.enqueuedEmployee {
-		t.Fatalf("expected job created and enqueued")
+	if repo.createdJob || !q.enqueuedEmployee {
+		t.Fatalf("expected queue to own atomic creation and enqueue")
 	}
 }
 
@@ -357,7 +357,7 @@ func TestEmployeeImport_Confirm_ValidationAndSuccess(t *testing.T) {
 	if err := json.Unmarshal(recGood.Body.Bytes(), &res); err != nil {
 		t.Fatalf("unmarshal error: %v", err)
 	}
-	if res.SuccessCount != 1 || res.JobID == uuid.Nil {
+	if res.SuccessCount != 0 || res.JobID == uuid.Nil {
 		t.Fatalf("unexpected confirm response: %+v", res)
 	}
 	if !q.enqueuedTermination {

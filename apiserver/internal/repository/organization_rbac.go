@@ -16,7 +16,6 @@ import (
 type OrganizationRBACRepository struct {
 	SystemDB DBTX
 	BeginTx  func(context.Context) (TxBeginner, error)
-	Revoker  SessionRevoker
 }
 
 func (r OrganizationRBACRepository) begin(ctx context.Context) (TxBeginner, error) {
@@ -34,20 +33,16 @@ func (r OrganizationRBACRepository) begin(ctx context.Context) (TxBeginner, erro
 }
 
 func (r OrganizationRBACRepository) withTx(ctx context.Context, fn func(ctx context.Context, tx DBTX) error) error {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
+	if tx, ok := r.SystemDB.(pgx.Tx); ok {
+		return fn(ctx, wrapNoRows(tx))
+	}
+	beginner, err := r.begin(ctx)
 	if err != nil {
 		return err
 	}
-	if tx, ok := r.SystemDB.(pgx.Tx); ok {
-		return fn(ctx, tx)
-	}
-	beginner, err := r.begin(ctx)
-	if err == nil {
-		return service.WithTx(ctx, beginner, func(ctx context.Context, tx pgx.Tx) error {
-			return fn(ctx, tx)
-		})
-	}
-	return fn(ctx, db)
+	return service.WithTx(ctx, beginner, func(ctx context.Context, tx pgx.Tx) error {
+		return fn(ctx, wrapNoRows(tx))
+	})
 }
 
 func (r OrganizationRBACRepository) ListMembers(ctx context.Context, page, limit int) ([]api.MemberDetail, int64, error) {
@@ -134,12 +129,16 @@ func (r OrganizationRBACRepository) FindUserByEmail(ctx context.Context, email s
 }
 
 func (r OrganizationRBACRepository) AddMember(ctx context.Context, user, role uuid.UUID) error {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`, user, role)
-	return mapConstraintError(err)
+	return r.withTx(ctx, func(ctx context.Context, tx DBTX) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`, user, role)
+		if err != nil {
+			return mapConstraintError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		return revokeUserSessionsDBTX(ctx, tx, user)
+	})
 }
 
 func (r OrganizationRBACRepository) FindPrimaryRole(ctx context.Context, user uuid.UUID) (*uuid.UUID, error) {
@@ -211,7 +210,7 @@ func (r OrganizationRBACRepository) UpdateMemberRole(ctx context.Context, user, 
 		if tag.RowsAffected() == 0 {
 			return api.ErrRBACNotFound
 		}
-		return nil
+		return revokeUserSessionsDBTX(ctx, tx, user)
 	})
 }
 
@@ -258,7 +257,7 @@ func (r OrganizationRBACRepository) RemoveMember(ctx context.Context, user uuid.
 		if tag.RowsAffected() == 0 {
 			return api.ErrRBACNotFound
 		}
-		return nil
+		return revokeUserSessionsDBTX(ctx, tx, user)
 	})
 }
 
@@ -295,26 +294,38 @@ func (r OrganizationRBACRepository) ListMemberRoles(ctx context.Context, user uu
 }
 
 func (r OrganizationRBACRepository) AssignExtraRole(ctx context.Context, user, role uuid.UUID, expires time.Time) (api.MemberExtraRole, error) {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
-	if err != nil {
-		return api.MemberExtraRole{}, err
-	}
 	id := uuid.New()
 	now := time.Now().UTC()
-	_, err = db.Exec(ctx, `INSERT INTO user_extra_roles (id, user_id, role_id, expires_at, assigned_at) VALUES ($1, $2, $3, $4, $5)`, id, user, role, expires, now)
+	err := r.withTx(ctx, func(ctx context.Context, tx DBTX) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO user_extra_roles (id, user_id, role_id, expires_at, assigned_at) VALUES ($1, $2, $3, $4, $5)`, id, user, role, expires, now); err != nil {
+			return mapConstraintError(err)
+		}
+		return revokeUserSessionsDBTX(ctx, tx, user)
+	})
 	if err != nil {
-		return api.MemberExtraRole{}, mapConstraintError(err)
+		return api.MemberExtraRole{}, err
 	}
 	return api.MemberExtraRole{ID: id, UserID: user, RoleID: role, ExpiresAt: expires, AssignedAt: &now}, nil
 }
 
 func (r OrganizationRBACRepository) RevokeExtraRole(ctx context.Context, extraRoleID uuid.UUID) (int64, error) {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
+	var count int64
+	err := r.withTx(ctx, func(ctx context.Context, tx DBTX) error {
+		var user uuid.UUID
+		err := tx.QueryRow(ctx, `DELETE FROM user_extra_roles WHERE id = $1 RETURNING user_id`, extraRoleID).Scan(&user)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		count = 1
+		return revokeUserSessionsDBTX(ctx, tx, user)
+	})
 	if err != nil {
 		return 0, err
 	}
-	tag, err := db.Exec(ctx, `DELETE FROM user_extra_roles WHERE id = $1`, extraRoleID)
-	return tag.RowsAffected(), err
+	return count, nil
 }
 
 func (r OrganizationRBACRepository) ListMemberPermissions(ctx context.Context, user uuid.UUID) ([]api.MemberExtraPermission, error) {
@@ -342,19 +353,20 @@ func (r OrganizationRBACRepository) ListMemberPermissions(ctx context.Context, u
 }
 
 func (r OrganizationRBACRepository) AssignExtraPermission(ctx context.Context, user uuid.UUID, perm string, expires time.Time, actor uuid.UUID) (api.MemberExtraPermission, error) {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
-	if err != nil {
-		return api.MemberExtraPermission{}, err
-	}
 	id := uuid.New()
 	now := time.Now().UTC()
 	var assignedBy *uuid.UUID
 	if actor != uuid.Nil {
 		assignedBy = &actor
 	}
-	_, err = db.Exec(ctx, `INSERT INTO user_extra_permissions (id, user_id, permission, expires_at, assigned_by, assigned_at) VALUES ($1, $2, $3, $4, $5, $6)`, id, user, perm, expires, assignedBy, now)
+	err := r.withTx(ctx, func(ctx context.Context, tx DBTX) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO user_extra_permissions (id, user_id, permission, expires_at, assigned_by, assigned_at) VALUES ($1, $2, $3, $4, $5, $6)`, id, user, perm, expires, assignedBy, now); err != nil {
+			return mapConstraintError(err)
+		}
+		return revokeUserSessionsDBTX(ctx, tx, user)
+	})
 	if err != nil {
-		return api.MemberExtraPermission{}, mapConstraintError(err)
+		return api.MemberExtraPermission{}, err
 	}
 	return api.MemberExtraPermission{ID: id, UserID: user, Permission: perm, ExpiresAt: expires, AssignedBy: assignedBy, AssignedAt: &now}, nil
 }
@@ -444,7 +456,7 @@ func (r OrganizationRBACRepository) UnlinkMemberEmployee(ctx context.Context, ac
 		if _, err := tx.Exec(ctx, `UPDATE employee_tenures SET user_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, tenureID); err != nil {
 			return err
 		}
-		if err := revokeUserSessionsDBTX(ctx, tx, r.Revoker, userID); err != nil {
+		if err := revokeUserSessionsDBTX(ctx, tx, userID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO audit_logs (actor_id, target_resource_id, action, details, created_at) VALUES ($1, $2, 'member.employee_unlinked', jsonb_build_object('user_id', $3::uuid, 'employee_id', $2::uuid, 'tenure_id', $4::uuid), CURRENT_TIMESTAMP)`, actorID, employeeID, userID, tenureID)
@@ -453,12 +465,23 @@ func (r OrganizationRBACRepository) UnlinkMemberEmployee(ctx context.Context, ac
 }
 
 func (r OrganizationRBACRepository) RevokeExtraPermission(ctx context.Context, permID uuid.UUID) (int64, error) {
-	db, err := requireDB(r.SystemDB, "organization rbac repository")
+	var count int64
+	err := r.withTx(ctx, func(ctx context.Context, tx DBTX) error {
+		var user uuid.UUID
+		err := tx.QueryRow(ctx, `DELETE FROM user_extra_permissions WHERE id = $1 RETURNING user_id`, permID).Scan(&user)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		count = 1
+		return revokeUserSessionsDBTX(ctx, tx, user)
+	})
 	if err != nil {
 		return 0, err
 	}
-	tag, err := db.Exec(ctx, `DELETE FROM user_extra_permissions WHERE id = $1`, permID)
-	return tag.RowsAffected(), err
+	return count, nil
 }
 
 func (r OrganizationRBACRepository) ListRoles(ctx context.Context, page, limit int) ([]api.Role, int64, error) {
@@ -611,6 +634,29 @@ func (r OrganizationRBACRepository) SetRolePermissions(ctx context.Context, role
 				continue
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_name) VALUES ($1, $2) ON CONFLICT (role_id, permission_name) DO NOTHING`, role, clean); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(ctx, `SELECT user_id FROM user_roles WHERE role_id = $1 UNION SELECT user_id FROM user_extra_roles WHERE role_id = $1 AND expires_at > NOW() ORDER BY user_id`, role)
+		if err != nil {
+			return err
+		}
+		var users []uuid.UUID
+		for rows.Next() {
+			var user uuid.UUID
+			if err := rows.Scan(&user); err != nil {
+				rows.Close()
+				return err
+			}
+			users = append(users, user)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, user := range users {
+			if err := revokeUserSessionsDBTX(ctx, tx, user); err != nil {
 				return err
 			}
 		}

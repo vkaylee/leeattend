@@ -27,7 +27,6 @@ export function DependencyHealthSection({ dependencies, t }: { dependencies?: Mo
   };
 
   const items: [keyof MonitorDependencyHealthSet, string][] = [
-    ["redis", t("monitor.dependency_redis", { defaultValue: "Redis" })],
     ["postgres", t("monitor.dependency_postgres", { defaultValue: "PostgreSQL" })],
     ["database_pool", t("monitor.dependency_database_pool", { defaultValue: "Database pool" })],
     ["outbox_sweeper", t("monitor.dependency_outbox_sweeper", { defaultValue: "Outbox sweeper" })],

@@ -92,8 +92,16 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		refreshToken = refreshCookie(r)
 	}
 	if refreshToken != "" && h.Service.Repository != nil {
-		if session, err := h.Service.Repository.FindSessionByTokenHash(r.Context(), auth.HashRefreshToken(refreshToken)); err == nil {
-			_ = h.Service.Repository.RevokeSession(r.Context(), session.ID, time.Now().UTC())
+		session, err := h.Service.Repository.FindSessionByTokenHash(r.Context(), auth.HashRefreshToken(refreshToken))
+		if err != nil && !errors.Is(err, service.ErrSessionNotFound) {
+			h.writeAuthError(w, r, err)
+			return
+		}
+		if err == nil {
+			if err := h.Service.Repository.RevokeSession(r.Context(), session.ID, time.Now().UTC()); err != nil {
+				h.writeAuthError(w, r, err)
+				return
+			}
 		}
 	}
 	clearAuthCookies(w, r, h.CookieDomain)
@@ -262,7 +270,7 @@ func (h *AuthHandler) writeAuthError(w http.ResponseWriter, r *http.Request, err
 	case errors.Is(err, service.ErrSessionNotFound):
 		apperror.WriteError(w, r, apperror.NotFound(apperror.KeyUserNotFound))
 	default:
-		apperror.WriteError(w, r, apperror.Internal(err))
+		apperror.WriteError(w, r, apperror.ServiceUnavailable(""))
 	}
 }
 
@@ -311,7 +319,10 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	request, err := DecodeJSON[forgotPasswordRequest](r, 1<<20)
 	if err == nil {
-		_ = h.Service.ForgotPassword(r.Context(), request.Email)
+		if err := h.Service.ForgotPassword(r.Context(), request.Email); err != nil {
+			h.writeAuthError(w, r, err)
+			return
+		}
 	}
 	apperror.WriteJSON(w, http.StatusOK, messageResponse{Message: "If this email is registered, a reset link will be sent."})
 }

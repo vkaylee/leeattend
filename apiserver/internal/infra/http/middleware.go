@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/vkaylee/leeattend/apiserver/internal/apperror"
@@ -104,10 +103,8 @@ func BodyLimitMiddleware(maxBytes int64) Middleware {
 	}
 }
 
-// TokenRevocationChecker checks Redis-backed revocation state without coupling middleware to Redis.
 type TokenRevocationChecker interface {
-	IsSignatureRevoked(context.Context, string) (bool, error)
-	UserRevokedAt(context.Context, uuid.UUID) (time.Time, error)
+	AuthVersion(context.Context, uuid.UUID) (int64, error)
 }
 
 // AuthMiddleware extracts bearer, cookie, or query tokens and validates revocation state.
@@ -139,19 +136,18 @@ func AuthMiddlewareWithRevocation(jwtSecret string, publicPrefixes []string, rev
 				apperror.WritePrimitiveAuthRequired(w)
 				return
 			}
-			if revocations != nil {
-				revoked, checkErr := revocations.IsSignatureRevoked(r.Context(), auth.ExtractTokenSignature(token))
-				if checkErr == nil && revoked {
-					apperror.WritePrimitiveAuthRequired(w)
-					return
-				}
-				if claims.IssuedAt != nil {
-					revokedAt, checkErr := revocations.UserRevokedAt(r.Context(), userID.UUID())
-					if checkErr == nil && !revokedAt.IsZero() && !claims.IssuedAt.Time.After(revokedAt) {
-						apperror.WritePrimitiveAuthRequired(w)
-						return
-					}
-				}
+			if revocations == nil {
+				apperror.WriteError(w, r, apperror.ServiceUnavailable(apperror.KeyServiceUnavailable))
+				return
+			}
+			version, checkErr := revocations.AuthVersion(r.Context(), userID.UUID())
+			if checkErr != nil {
+				apperror.WriteError(w, r, apperror.ServiceUnavailable(apperror.KeyServiceUnavailable))
+				return
+			}
+			if version != *claims.AuthVersion {
+				apperror.WritePrimitiveAuthRequired(w)
+				return
 			}
 			ctx := context.WithValue(r.Context(), contextKeyUserID, userID)
 			ctx = context.WithValue(ctx, contextKeyClaims, claims)

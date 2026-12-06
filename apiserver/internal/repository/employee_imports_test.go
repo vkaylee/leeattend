@@ -15,7 +15,7 @@ import (
 
 func TestEmployeeImportQueue_FallbackSyncExecution(t *testing.T) {
 	repo := EmployeeImportRepository{}
-	q := EmployeeImportQueue{RedisClient: nil, Repo: repo}
+	q := EmployeeImportQueue{Repo: repo, StorageDir: t.TempDir()}
 
 	err := q.EnqueueTerminationImport(context.Background(), api.TerminationImportJob{
 		JobID:  uuid.New(),
@@ -128,6 +128,9 @@ func TestEmployeeImportRepository_TerminationUpdatesRelationship(t *testing.T) {
 		}
 	}
 	tx.fakeDBTX.queryFn = func(_ context.Context, query string, _ ...any) (pgx.Rows, error) {
+		if strings.Contains(query, "SELECT t.id FROM employee_tenures") {
+			return &rbacTestRows{rows: [][]any{{tenureID}}}, nil
+		}
 		if !strings.Contains(query, "FROM leave_balances") {
 			t.Fatalf("unexpected query: %s", query)
 		}
@@ -218,6 +221,7 @@ func TestEmployeeImportRepository_TerminationAcceptsStartDate(t *testing.T) {
 func TestEmployeeImportRepository_TerminationRejectsDateBeforeStart(t *testing.T) {
 	tx := &fakeTx{}
 	segmentUpdated := false
+	tx.fakeDBTX.queryFn = func(context.Context, string, ...any) (pgx.Rows, error) { return &fakeRows{}, nil }
 	tx.fakeDBTX.queryRowFn = func(_ context.Context, query string, _ ...any) pgx.Row {
 		if !strings.Contains(query, "FROM employment_segments") {
 			t.Fatalf("unexpected query after invalid date: %s", query)

@@ -1,6 +1,5 @@
 import {
   Clock,
-  Activity,
   Users,
   CheckSquare,
   Sparkles,
@@ -13,7 +12,6 @@ import { ExecutiveKpiWidget } from "./widgets/executive-kpi-widget";
 import { DesktopPendingTasksWidget } from "./widgets/pending-tasks-widget";
 import { QuickPunchWidget } from "./widgets/quick-punch-widget";
 import { QuickShortcutsWidget } from "./widgets/quick-shortcuts-widget";
-import { SystemHealthWidget } from "./widgets/system-health-widget";
 import { TodayOverviewWidget } from "./widgets/today-overview-widget";
 
 export const DESKTOP_WIDGET_REGISTRY: DesktopWidgetDefinition[] = [
@@ -57,19 +55,6 @@ export const DESKTOP_WIDGET_REGISTRY: DesktopWidgetDefinition[] = [
     colSpan: "col-span-1",
     icon: Sparkles,
     component: QuickShortcutsWidget,
-  },
-  {
-    id: "system-health",
-    titleKey: "desktop.widgets.systemHealth.title",
-    titleFallback: "Trạng thái hệ thống",
-    descriptionKey: "desktop.widgets.systemHealth.description",
-    descriptionFallback: "Giám sát thời gian thực API, Database, Redis, MinIO và Workers",
-    category: "system",
-    defaultEnabled: true,
-    defaultOrder: 4,
-    colSpan: "col-span-1",
-    icon: Activity,
-    component: SystemHealthWidget,
   },
   {
     id: "pending-tasks",

@@ -17,7 +17,7 @@
     "heartbeat_age": "{{seconds}}s since heartbeat",
     "worker_liveness_label": "Worker liveness: {{status}}",
     "liveness": "Liveness",
-    "source_redis": "Redis",
+    "source_queue": "PostgreSQL queue",
     "source_workers": "Worker heartbeats",
     "source_durable": "Durable jobs",
     "snapshot_metadata": "Snapshot metadata",
@@ -67,7 +67,6 @@
     },
     "dependency_health": "Dependency health",
     "dependency_health_subtitle": "Measured sources only; unsupported metrics remain unavailable.",
-    "dependency_redis": "Redis",
     "dependency_postgres": "PostgreSQL",
     "dependency_database_pool": "Database pool",
     "dependency_outbox_sweeper": "Outbox sweeper",
@@ -144,7 +143,6 @@
       "resolved": "Resolved"
     },
     "alert_source": {
-      "redis": "Redis",
       "postgres": "PostgreSQL"
     },
     "alert_event": {
@@ -156,7 +154,7 @@
     "source_postgres": "PostgreSQL",
     "source_durable_db": "Durable jobs",
     "sources": {
-      "redis_worker_queues": "Redis worker queues",
+      "postgres_outbox_jobs": "PostgreSQL queue",
       "postgres_infra_job_events": "PostgreSQL infrastructure events",
       "backend_default": "Backend default"
     },

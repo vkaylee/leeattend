@@ -2373,10 +2373,6 @@
         "title": "Thao tác nhanh",
         "description": "Lối tắt đến các chức năng thường dùng"
       },
-      "systemHealth": {
-        "title": "Trạng thái hệ thống",
-        "description": "Giám sát thời gian thực API, Database, Redis, MinIO và Workers"
-      },
       "pendingTasks": {
         "title": "Việc cần xử lý ngay",
         "description": "Checklist quy trình tiếp nhận và thủ tục nhân sự cần giải quyết"

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Podman Compose — Go/Web Test Environment
 # This file is fully standalone — it does NOT merge with docker-compose.yml.
-# Profiles isolate backend (db, redis, apiserver) from frontend
+# Profiles isolate backend (db, apiserver) from frontend
 # (webdashboard, bun_init) so phases that only need one side do not
 # launch the other.
 #
@@ -87,34 +87,6 @@ services:
       retries: 10
 
 
-  redis:
-    image: public.ecr.aws/docker/library/redis:7-alpine
-    profiles:
-      - infra-redis
-      - backend
-      - api
-      - int-api
-      - lint-api
-      - unit-api
-      - lint-go
-      - unit-go
-      - int-go
-      - go
-    networks:
-      - test_net
-    command: []
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-
-
-
-
-
-
   apiserver:
     profiles:
       - backend
@@ -136,8 +108,6 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     working_dir: /workspace/apiserver
     entrypoint: ["sleep", "infinity"]
     healthcheck:
@@ -151,7 +121,6 @@ services:
       - DB_POOLER_TX_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
       - DB_POOLER_SESS_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
       - DB_READER_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
-      - REDIS_URL=redis://redis:6379
       - PGBOUNCER_HOST=pgbouncer
       - PGBOUNCER_PORT=6432
       - ORGANIZATION_NAME=Test Organization
@@ -159,6 +128,7 @@ services:
       - STANDALONE_ADMIN_PASSWORD=test-password
       - LICENSE_PATH=/tmp/license.json
       - LICENSE_PUBLIC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - IDENTITY_LOOKUP_HMAC_SECRET=test-identity-hmac-secret-at-least-32-bytes
       - JWT_SECRET=test-jwt-secret-at-least-32-characters-long
     volumes:
       - ${PROJECT_ROOT:-..}:/workspace
@@ -182,8 +152,6 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     working_dir: /workspace/apiserver
     entrypoint: ["sleep", "infinity"]
     healthcheck:
@@ -197,7 +165,6 @@ services:
       - DB_POOLER_TX_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
       - DB_POOLER_SESS_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
       - DB_READER_URL=postgres://test_user:test_password@pgbouncer:6432/test_database?sslmode=disable
-      - REDIS_URL=redis://redis:6379
       - PGBOUNCER_HOST=pgbouncer
       - PGBOUNCER_PORT=6432
       - ORGANIZATION_NAME=Test Organization
@@ -205,6 +172,7 @@ services:
       - STANDALONE_ADMIN_PASSWORD=test-password
       - LICENSE_PATH=/tmp/license.json
       - LICENSE_PUBLIC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - IDENTITY_LOOKUP_HMAC_SECRET=test-identity-hmac-secret-at-least-32-bytes
       - JWT_SECRET=test-jwt-secret-at-least-32-characters-long
     volumes:
       - ${PROJECT_ROOT:-..}:/workspace

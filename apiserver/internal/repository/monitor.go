@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,138 @@ import (
 type MonitorRepository struct {
 	SystemDB DBTX
 	DB       DBTX
+}
+
+// WriteWorkerHeartbeat persists process liveness independently of job leases.
+func (r MonitorRepository) WriteWorkerHeartbeat(ctx context.Context, id uuid.UUID, status string, taskType *string, seenAt time.Time) error {
+	db, err := requireDB(r.DB, "monitor heartbeat")
+	if err != nil {
+		return err
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return err
+	}
+	if _, err = db.Exec(ctx, `DELETE FROM worker_heartbeats WHERE id IN (SELECT id FROM worker_heartbeats WHERE last_seen_at < now() - interval '1 day' ORDER BY last_seen_at LIMIT 100)`); err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO worker_heartbeats (id, host, status, current_task_type, last_seen_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (id) DO UPDATE SET host = EXCLUDED.host, status = EXCLUDED.status,
+		current_task_type = EXCLUDED.current_task_type, last_seen_at = EXCLUDED.last_seen_at`, id, host, status, taskType, seenAt)
+	return err
+}
+
+func (r MonitorRepository) GetEmployeeImportStatus(ctx context.Context, id, userID uuid.UUID) (string, int, error) {
+	return (EmployeeImportRepository{DB: r.DB}).GetEmployeeImportStatus(ctx, id, userID)
+}
+
+func (r MonitorRepository) PingMonitorPostgres(ctx context.Context) error {
+	db, err := requireDB(r.DB, "monitor postgres")
+	if err != nil {
+		return err
+	}
+	var one int
+	return db.QueryRow(ctx, `SELECT 1`).Scan(&one)
+}
+
+func (r MonitorRepository) GetQueueSnapshot(ctx context.Context, observedAt time.Time) (api.MonitorQueueSnapshot, error) {
+	if r.DB == nil {
+		return api.MonitorQueueSnapshot{}, errors.New("monitor queue: database unavailable")
+	}
+	beginner, ok := r.DB.(interface {
+		BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+	})
+	if !ok {
+		return api.MonitorQueueSnapshot{}, errors.New("monitor queue: database does not support transaction options")
+	}
+	tx, err := beginner.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return api.MonitorQueueSnapshot{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	result, err := readQueueSnapshot(ctx, tx, observedAt)
+	if err != nil {
+		return api.MonitorQueueSnapshot{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return api.MonitorQueueSnapshot{}, err
+	}
+	return result, nil
+}
+
+func readQueueSnapshot(ctx context.Context, db DBTX, observedAt time.Time) (api.MonitorQueueSnapshot, error) {
+	result := api.MonitorQueueSnapshot{Workers: []api.WorkerHeartbeat{}, RecentJobs: []api.MonitorJob{}}
+	if err := db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE o.status='pending' AND r.priority='high'), count(*) FILTER (WHERE o.status='pending' AND COALESCE(r.priority,'normal') NOT IN ('high','low')), count(*) FILTER (WHERE o.status='pending' AND r.priority='low'), count(*) FILTER (WHERE o.status='completed' AND o.updated_at >= (date_trunc('day',$1::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')), count(*) FILTER (WHERE o.status IN ('failed','dead_letter') AND o.updated_at >= (date_trunc('day',$1::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')) FROM outbox_jobs o LEFT JOIN infra_job_records r ON r.id=o.id`, observedAt).Scan(&result.PendingHigh, &result.PendingNormal, &result.PendingLow, &result.CompletedToday, &result.FailedToday); err != nil {
+		return api.MonitorQueueSnapshot{}, err
+	}
+	var err error
+	result.Workers, err = readQueueWorkers(ctx, db, observedAt)
+	if err != nil {
+		return api.MonitorQueueSnapshot{}, err
+	}
+	result.RecentJobs, err = readRecentImportJobs(ctx, db)
+	return result, err
+}
+
+func readQueueWorkers(ctx context.Context, db DBTX, observedAt time.Time) ([]api.WorkerHeartbeat, error) {
+	workers := []api.WorkerHeartbeat{}
+	rows, err := db.Query(ctx, `SELECT id,host,status,current_task_type,last_seen_at FROM worker_heartbeats WHERE last_seen_at > $1::timestamptz - interval '1 day' ORDER BY last_seen_at DESC LIMIT 1000`, observedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h api.WorkerHeartbeat
+		if err := rows.Scan(&h.ID, &h.Host, &h.Status, &h.CurrentTaskType, &h.LastSeenAt); err != nil {
+			return nil, err
+		}
+		if observedAt.After(h.LastSeenAt) {
+			h.HeartbeatAgeSeconds = uint64(observedAt.Sub(h.LastSeenAt).Seconds())
+		}
+		switch {
+		case h.HeartbeatAgeSeconds > 60:
+			h.Liveness = "offline"
+		case h.HeartbeatAgeSeconds > 15:
+			h.Liveness = "stale"
+		default:
+			h.Liveness = "live"
+		}
+		workers = append(workers, h)
+	}
+	return workers, rows.Err()
+}
+
+func readRecentImportJobs(ctx context.Context, db DBTX) ([]api.MonitorJob, error) {
+	jobs := []api.MonitorJob{}
+	jobRows, err := db.Query(ctx, `SELECT id,status::text,total_rows,processed_rows,error_log,created_at,updated_at,target_type FROM attendance_import_jobs WHERE target_type IN ('employee_import','bulk_termination') ORDER BY created_at DESC LIMIT 10`)
+	if err != nil {
+		return nil, err
+	}
+	defer jobRows.Close()
+	for jobRows.Next() {
+		var job api.MonitorJob
+		var updated time.Time
+		var task string
+		if err := jobRows.Scan(&job.JobID, &job.Status, &job.TotalBatches, &job.CompletedBatches, &job.Error, &job.CreatedAt, &updated, &task); err != nil {
+			return nil, err
+		}
+		job.TaskType = &task
+		if job.Status == "completed" || job.Status == "failed" {
+			job.CompletedAt = &updated
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs, jobRows.Err()
+}
+
+func (r MonitorRepository) DeleteWorkerHeartbeat(ctx context.Context, id uuid.UUID) error {
+	db, err := requireDB(r.DB, "monitor heartbeat")
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `DELETE FROM worker_heartbeats WHERE id = $1`, id)
+	return err
 }
 
 func (r MonitorRepository) ListAlerts(ctx context.Context, status, severity *string, limit int, cursor *string) ([]api.MonitorAlertResponse, int64, *string, error) {

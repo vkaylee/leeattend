@@ -456,7 +456,7 @@ func (r EmployeeRepository) CloseEmployeeTenure(
 	var closed api.EmployeeTenureClosed
 	err = service.WithTx(ctx, beginner, func(txCtx context.Context, tx pgx.Tx) error {
 		var txErr error
-		closed, txErr = closeEmployeeTenureTx(txCtx, tx, r.Revoker, employeeID, tenureID, req, endParsed)
+		closed, txErr = closeEmployeeTenureTx(txCtx, tx, employeeID, tenureID, req, endParsed)
 		return txErr
 	})
 	if err != nil {
@@ -468,7 +468,6 @@ func (r EmployeeRepository) CloseEmployeeTenure(
 func closeEmployeeTenureTx(
 	ctx context.Context,
 	tx pgx.Tx,
-	revoker SessionRevoker,
 	employeeID, tenureID uuid.UUID,
 	req api.CloseEmployeeTenureRequest,
 	endParsed time.Time,
@@ -488,7 +487,7 @@ func closeEmployeeTenureTx(
 	if err := markTenureClosedRow(ctx, tx, tenureID, state.rehireEligible, req); err != nil {
 		return api.EmployeeTenureClosed{}, err
 	}
-	revoked, err := revokeOptionalTenureUser(ctx, tx, revoker, state.userID)
+	revoked, err := revokeOptionalTenureUser(ctx, tx, state.userID)
 	if err != nil {
 		return api.EmployeeTenureClosed{}, err
 	}
@@ -521,11 +520,11 @@ func markTenureClosedRow(ctx context.Context, tx pgx.Tx, tenureID uuid.UUID, exi
 	return nil
 }
 
-func revokeOptionalTenureUser(ctx context.Context, tx pgx.Tx, revoker SessionRevoker, userID *uuid.UUID) (bool, error) {
+func revokeOptionalTenureUser(ctx context.Context, tx pgx.Tx, userID *uuid.UUID) (bool, error) {
 	if userID == nil || *userID == uuid.Nil {
 		return false, nil
 	}
-	if err := revokeUserSessionsDBTX(ctx, tx, revoker, *userID); err != nil {
+	if err := revokeUserSessionsDBTX(ctx, tx, *userID); err != nil {
 		return false, err
 	}
 	return true, nil

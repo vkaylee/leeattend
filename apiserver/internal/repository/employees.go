@@ -17,7 +17,6 @@ import (
 type EmployeeRepository struct {
 	DB      DBTX
 	BeginTx func(context.Context) (service.TxBeginner, error)
-	Revoker SessionRevoker
 }
 
 func (r EmployeeRepository) begin(ctx context.Context) (service.TxBeginner, error) {
@@ -311,7 +310,7 @@ func (r EmployeeRepository) UpdateEmployee(ctx context.Context, employeeID uuid.
 					`, *targetUserID, openTenureID); err != nil {
 						return err
 					}
-					if err := revokeUserSessionsDBTX(ctx, tx, r.Revoker, *targetUserID); err != nil {
+					if err := revokeUserSessionsDBTX(ctx, tx, *targetUserID); err != nil {
 						return err
 					}
 				}
@@ -321,7 +320,7 @@ func (r EmployeeRepository) UpdateEmployee(ctx context.Context, employeeID uuid.
 				return mapEmployeeWriteError(err)
 			}
 			if prevUserID != nil && (targetUserID == nil || *prevUserID != *targetUserID) {
-				if err := revokeUserSessionsDBTX(ctx, tx, r.Revoker, *prevUserID); err != nil {
+				if err := revokeUserSessionsDBTX(ctx, tx, *prevUserID); err != nil {
 					return err
 				}
 			}
@@ -371,7 +370,7 @@ func (r EmployeeRepository) SoftDeleteEmployee(ctx context.Context, employeeID u
 			return err
 		}
 		for _, uid := range userIDs {
-			if err := revokeUserSessionsDBTX(ctx, tx, r.Revoker, uid); err != nil {
+			if err := revokeUserSessionsDBTX(ctx, tx, uid); err != nil {
 				return err
 			}
 		}

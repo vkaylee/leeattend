@@ -10,15 +10,15 @@ import (
 
 func minimumDevEnv() map[string]string {
 	return map[string]string{
-		"DB_PRIMARY_URL":            "postgres://user:pass@localhost:5432/db",
-		"DB_POOLER_TX_URL":          "postgres://user:pass@localhost:6543/db",
-		"DB_POOLER_SESS_URL":        "postgres://user:pass@localhost:5452/db",
-		"REDIS_URL":                 "redis://localhost:6379",
-		"ORGANIZATION_NAME":         "Example Company",
-		"STANDALONE_ADMIN_EMAIL":    "admin@example.invalid",
-		"STANDALONE_ADMIN_PASSWORD": "strong-password",
-		"LICENSE_PATH":              "/secure/license.json",
-		"LICENSE_PUBLIC_KEY":        base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize)),
+		"DB_PRIMARY_URL":              "postgres://user:pass@localhost:5432/db",
+		"DB_POOLER_TX_URL":            "postgres://user:pass@localhost:6543/db",
+		"DB_POOLER_SESS_URL":          "postgres://user:pass@localhost:5452/db",
+		"IDENTITY_LOOKUP_HMAC_SECRET": "0123456789abcdef0123456789abcdef",
+		"ORGANIZATION_NAME":           "Example Company",
+		"STANDALONE_ADMIN_EMAIL":      "admin@example.invalid",
+		"STANDALONE_ADMIN_PASSWORD":   "strong-password",
+		"LICENSE_PATH":                "/secure/license.json",
+		"LICENSE_PUBLIC_KEY":          base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize)),
 	}
 }
 
@@ -84,10 +84,10 @@ func TestLoad_MissingRequiredAlways(t *testing.T) {
 	}
 
 	expectedKeys := map[string]bool{
-		"DB_PRIMARY_URL":     false,
-		"DB_POOLER_TX_URL":   false,
-		"DB_POOLER_SESS_URL": false,
-		"REDIS_URL":          false,
+		"DB_PRIMARY_URL":              false,
+		"DB_POOLER_TX_URL":            false,
+		"DB_POOLER_SESS_URL":          false,
+		"IDENTITY_LOOKUP_HMAC_SECRET": false,
 	}
 
 	for _, e := range cfgErr {
@@ -194,6 +194,10 @@ func TestLoad_JWTSecretShortInProduction(t *testing.T) {
 
 func TestLoad_IdentityLookupHMACSecretValidation(t *testing.T) {
 	env := minimumDevEnv()
+	delete(env, "IDENTITY_LOOKUP_HMAC_SECRET")
+	if _, err := LoadWithLookup(mockLookup(env)); err == nil || !strings.Contains(err.Error(), "IDENTITY_LOOKUP_HMAC_SECRET") {
+		t.Fatal("expected missing HMAC secret to fail closed")
+	}
 	env["IDENTITY_LOOKUP_HMAC_SECRET"] = "short-secret-value"
 	_, err := LoadWithLookup(mockLookup(env))
 	if err == nil {
@@ -222,7 +226,6 @@ func TestLoad_IdentityLookupHMACSecretValidation(t *testing.T) {
 func TestLoad_InvalidURLPrefixes(t *testing.T) {
 	env := minimumDevEnv()
 	env["DB_PRIMARY_URL"] = "mysql://user:pass@localhost:3306/db"
-	env["REDIS_URL"] = "http://localhost:6379"
 
 	_, err := LoadWithLookup(mockLookup(env))
 	if err == nil {
@@ -232,9 +235,6 @@ func TestLoad_InvalidURLPrefixes(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "must start with 'postgres://'") {
 		t.Errorf("expected postgres prefix error, got %s", msg)
-	}
-	if !strings.Contains(msg, "must start with 'redis://'") {
-		t.Errorf("expected redis prefix error, got %s", msg)
 	}
 	// Ensure passwords are not leaked in error
 	if strings.Contains(msg, "pass") {
@@ -277,7 +277,6 @@ func TestSecret_StringerMasking(t *testing.T) {
 	jwt := JWTSecret("my-super-secret-jwt")
 	enc := EncryptionKeysJSON(`{"active_key":"v1","keys":{"v1":"abc"}}`)
 	s3Sec := S3SecretKey("s3-top-secret")
-	red := RedisURL("redis://:secretpass@localhost:6379")
 	conn := ConnectionURL("postgres://admin:topsecret@db:5432/main")
 	keys := EncryptionKeys{ActiveKey: "v1", Keys: map[string]string{"v1": "abc"}}
 
@@ -288,7 +287,6 @@ func TestSecret_StringerMasking(t *testing.T) {
 		{"JWTSecret", jwt},
 		{"EncryptionKeysJSON", enc},
 		{"S3SecretKey", s3Sec},
-		{"RedisURL", red},
 		{"ConnectionURL", conn},
 		{"EncryptionKeys", keys},
 	}

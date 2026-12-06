@@ -5,11 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 	"github.com/vkaylee/leeattend/apiserver/internal/apperror"
 	"github.com/vkaylee/leeattend/apiserver/internal/domain/ids"
 )
@@ -36,6 +34,7 @@ var (
 // Claims identifies an authenticated user and token lifetime.
 // ponytail: HMAC-SHA256 is current symmetric token signing. Upgrade to RS256/EdDSA if public-key verification is needed without sharing a secret.
 type Claims struct {
+	AuthVersion *int64 `json:"auth_version"`
 	jwt.RegisteredClaims
 }
 
@@ -50,7 +49,11 @@ func GenerateToken(userID ids.UserID, secret string, duration time.Duration) (st
 
 // GenerateTokenWithTimes creates an HMAC-SHA256 access token with explicit issued-at and expiration timestamps.
 func GenerateTokenWithTimes(userID ids.UserID, secret string, issuedAt, expiresAt time.Time) (string, error) {
-	claims := Claims{RegisteredClaims: jwt.RegisteredClaims{
+	return GenerateVersionedTokenWithTimes(userID, secret, 0, issuedAt, expiresAt)
+}
+
+func GenerateVersionedTokenWithTimes(userID ids.UserID, secret string, version int64, issuedAt, expiresAt time.Time) (string, error) {
+	claims := Claims{AuthVersion: &version, RegisteredClaims: jwt.RegisteredClaims{
 		Subject:   userID.String(),
 		ExpiresAt: jwt.NewNumericDate(expiresAt),
 		IssuedAt:  jwt.NewNumericDate(issuedAt),
@@ -83,7 +86,7 @@ func VerifyTokenClaims(tokenStr string, secret string) (*Claims, error) {
 	}
 
 	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
+	if !ok || !token.Valid || claims.AuthVersion == nil || *claims.AuthVersion < 0 {
 		return nil, ErrInvalidToken
 	}
 
@@ -101,48 +104,4 @@ func VerifyToken(tokenStr string, secret string) (ids.UserID, error) {
 		return ids.UserID{}, ErrInvalidSubject
 	}
 	return userID, nil
-}
-
-// ExtractTokenSignature returns the signature segment of the JWT for blocklist checking.
-func ExtractTokenSignature(tokenStr string) string {
-	parts := strings.Split(tokenStr, ".")
-	if len(parts) == 3 {
-		return parts[2]
-	}
-	return ""
-}
-
-// RefreshTokenMetadata holds refresh token lifecycle information per auth contract.
-type RefreshTokenMetadata struct {
-	ID        uuid.UUID  `json:"id"`
-	UserID    uuid.UUID  `json:"user_id"`
-	Token     string     `json:"token"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	CreatedAt time.Time  `json:"created_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-}
-
-// NewRefreshToken generates a fresh UUID v4 refresh token string.
-func NewRefreshToken() string {
-	return uuid.NewString()
-}
-
-// RotatedTokenKey returns Redis key for refresh token reuse detection: jwt:rotated:{token}.
-func RotatedTokenKey(refreshToken string) string {
-	return "jwt:rotated:" + refreshToken
-}
-
-// RevokedSignatureKey returns Redis key for individual signature blocklist: jwt:revoked:{sig}.
-func RevokedSignatureKey(tokenStr string) string {
-	return "jwt:revoked:" + ExtractTokenSignature(tokenStr)
-}
-
-// UserRevokedAtKey returns Redis key for user timestamp revocation: user:revoked_at:{user_id}.
-func UserRevokedAtKey(userID ids.UserID) string {
-	return "user:revoked_at:" + userID.String()
-}
-
-// IsTokenRevoked checks if token issued-at instant precedes user's global revocation timestamp.
-func IsTokenRevoked(iat time.Time, revokedAt time.Time) bool {
-	return iat.Before(revokedAt)
 }

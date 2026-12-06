@@ -34,15 +34,10 @@ type EmailSender interface {
 	SendTestEmail(context.Context, string) (string, error)
 }
 
-type RedisClient interface {
-	DeleteKey(context.Context, string) error
-}
-
 type SystemAdminHandler struct {
 	Authorizer  Authorizer
 	Settings    SystemSettingsRepository
 	EmailSender EmailSender
-	Redis       RedisClient
 }
 
 func (h *SystemAdminHandler) requireStandalonePermission(r *http.Request, permission string) (uuid.UUID, *apperror.AppError) {
@@ -54,13 +49,6 @@ func (h *SystemAdminHandler) requireStandalonePermission(r *http.Request, permis
 		return uuid.Nil, apperror.Forbidden(apperror.KeyForbidden)
 	}
 	return userID, nil
-}
-
-func (h *SystemAdminHandler) invalidateRedisKey(ctx context.Context, key string) {
-	if h.Redis == nil {
-		return
-	}
-	_ = h.Redis.DeleteKey(ctx, key)
 }
 
 // 1. GET /api/v1/system/smtp/config
@@ -106,7 +94,6 @@ func (h *SystemAdminHandler) SetSMTPConfig(w http.ResponseWriter, r *http.Reques
 		apperror.WriteError(w, r, apperror.Internal(err))
 		return
 	}
-	h.invalidateRedisKey(r.Context(), "smtp:config")
 	apperror.WriteJSON(w, http.StatusOK, map[string]bool{"saved": true})
 }
 

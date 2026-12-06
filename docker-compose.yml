@@ -57,19 +57,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-  redis:
-    image: ${REDIS_IMAGE:?set REDIS_IMAGE}
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
-    volumes:
-      - standalone_redis:/data
-    networks: [backend]
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
   minio:
     image: ${MINIO_IMAGE:?set MINIO_IMAGE}
     restart: unless-stopped
@@ -98,7 +85,7 @@ services:
       DB_READER_URL: postgres://${DB_USER}:${DB_PASSWORD}@pgbouncer:6432/${DB_NAME}?sslmode=require
       PGBOUNCER_HOST: pgbouncer
       PGBOUNCER_PORT: "6432"
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      IDENTITY_LOOKUP_HMAC_SECRET: ${IDENTITY_LOOKUP_HMAC_SECRET:?set IDENTITY_LOOKUP_HMAC_SECRET}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       ENCRYPTION_KEYS_JSON: ${ENCRYPTION_KEYS_JSON:?set ENCRYPTION_KEYS_JSON}
       S3_ENDPOINT_URL: http://minio:9000
@@ -118,7 +105,6 @@ services:
     networks: [backend, frontend]
     depends_on:
       pgbouncer: { condition: service_healthy }
-      redis: { condition: service_healthy }
       minio: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "/usr/local/bin/apiserver", "--healthcheck", "http://127.0.0.1:3000/api/v1/health/ready"]
@@ -146,6 +132,5 @@ networks:
 
 volumes:
   standalone_db:
-  standalone_redis:
   standalone_files:
   standalone_storage:

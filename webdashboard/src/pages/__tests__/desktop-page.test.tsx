@@ -104,7 +104,6 @@ describe("DesktopPage", () => {
 
     // Verify presence of core widgets
     expect(screen.getByTestId("desktop-widget-quick-punch")).toBeInTheDocument();
-    expect(screen.getByTestId("desktop-widget-system-health")).toBeInTheDocument();
     expect(screen.getByTestId("desktop-widget-today-overview")).toBeInTheDocument();
   });
 

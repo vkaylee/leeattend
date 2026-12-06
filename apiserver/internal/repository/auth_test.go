@@ -87,6 +87,7 @@ func TestAuthRepository_FindUserByEmail(t *testing.T) {
 					*(dest[6].(**string)) = nil
 					*(dest[7].(**time.Time)) = nil
 					*(dest[8].(**uuid.UUID)) = nil
+					*(dest[9].(*int64)) = 0
 					return nil
 				},
 			}

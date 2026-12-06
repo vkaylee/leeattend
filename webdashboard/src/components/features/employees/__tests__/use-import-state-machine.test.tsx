@@ -5,18 +5,15 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as employeesApi from "@/lib/api/employees";
-import * as leavesApi from "@/lib/api/leaves";
 
 import { useImportStateMachine } from "../hooks/use-import-state-machine";
 
 vi.mock("@/lib/api/employees", () => ({
   uploadTerminationImportPreview: vi.fn(),
   confirmTerminationImport: vi.fn(),
+  fetchTerminationJobStatus: vi.fn(),
 }));
 
-vi.mock("@/lib/api/leaves", () => ({
-  fetchJobStatus: vi.fn(),
-}));
 
 vi.mock("@/components/ui/toast", () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
@@ -165,10 +162,10 @@ describe("useImportStateMachine", () => {
     vi.mocked(employeesApi.uploadTerminationImportPreview).mockResolvedValue(PREVIEW);
     vi.mocked(employeesApi.confirmTerminationImport).mockResolvedValue({
       job_id: "job-1",
-      success_count: 3,
+      success_count: 0,
       errors: [],
     });
-    vi.mocked(leavesApi.fetchJobStatus).mockResolvedValue({ status: "completed" });
+    vi.mocked(employeesApi.fetchTerminationJobStatus).mockResolvedValue({ job_id: "job-1", status: "completed", result: { success_count: 3 } });
     const { result } = renderHook(() => useImportStateMachine( vi.fn()), {
       wrapper: createWrapper(),
     });
@@ -184,7 +181,7 @@ describe("useImportStateMachine", () => {
     await waitFor(() => {
       expect(result.current.importSuccess).toBe(true);
     });
-    expect(leavesApi.fetchJobStatus).toHaveBeenCalledWith("job-1");
+    expect(employeesApi.fetchTerminationJobStatus).toHaveBeenCalledWith("job-1");
     expect(result.current.successCount).toBe(3);
     expect(result.current.jobId).toBeNull();
   });
@@ -196,9 +193,10 @@ describe("useImportStateMachine", () => {
       success_count: 0,
       errors: [],
     });
-    vi.mocked(leavesApi.fetchJobStatus).mockResolvedValue({
+    vi.mocked(employeesApi.fetchTerminationJobStatus).mockResolvedValue({
+      job_id: "job-1",
       status: "failed",
-      error_message: "Boom",
+      result: null,
     });
     const { result } = renderHook(() => useImportStateMachine( vi.fn()), {
       wrapper: createWrapper(),
@@ -213,7 +211,7 @@ describe("useImportStateMachine", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.jobError).toBe("Boom");
+      expect(result.current.jobError).toBe("employees.bulk_termination.processing_failed");
     });
     expect(result.current.confirming).toBe(false);
   });

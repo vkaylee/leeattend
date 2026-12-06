@@ -40,6 +40,7 @@ type UserRecord struct {
 	PreferredLanguage *string
 	CreatedAt         time.Time
 	AvatarFileID      *uuid.UUID
+	AuthVersion       int64
 }
 
 type UpdateUserProfileRequest struct {
@@ -70,10 +71,12 @@ type AuthRepository interface {
 	RevokeAllSessions(context.Context, uuid.UUID, time.Time) error
 }
 
-type ResetTokenStore interface {
-	CreateResetToken(context.Context, string, uuid.UUID, time.Duration) error
-	ConsumeResetToken(context.Context, string) (uuid.UUID, error)
-	SetUserRevocation(context.Context, uuid.UUID, time.Duration) error
+type AtomicAuthRepository interface {
+	IssueSession(context.Context, UserRecord, SessionRecord) (UserRecord, error)
+	RotateSession(context.Context, string, SessionRecord) (UserRecord, error)
+	ChangePasswordAtomic(context.Context, uuid.UUID, string, string) error
+	CreateResetVerifier(context.Context, string, uuid.UUID, time.Duration) error
+	ResetPasswordAtomic(context.Context, string, string) error
 }
 
 type LoginLimiter interface {
@@ -85,7 +88,6 @@ type LoginLimiter interface {
 type AuthService struct {
 	Repository AuthRepository
 	Limiter    LoginLimiter
-	TokenStore ResetTokenStore
 	JWTSecret  string
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
@@ -102,28 +104,35 @@ func (s AuthService) Login(ctx context.Context, email, password string) (AuthRes
 	if email == "" || password == "" || s.Repository == nil {
 		return AuthResponse{}, ErrInvalidCredentials
 	}
-	if s.Limiter != nil {
-		locked, err := s.Limiter.IsLocked(ctx, email)
-		if err != nil {
-			return AuthResponse{}, fmt.Errorf("check login lockout: %w", err)
-		}
-		if locked {
-			return AuthResponse{}, ErrAccountLocked
-		}
+	if s.Limiter == nil {
+		return AuthResponse{}, errors.New("login limiter unavailable")
+	}
+	locked, err := s.Limiter.IsLocked(ctx, email)
+	if err != nil {
+		return AuthResponse{}, fmt.Errorf("check login lockout: %w", err)
+	}
+	if locked {
+		return AuthResponse{}, ErrAccountLocked
 	}
 	user, err := s.Repository.FindUserByEmail(ctx, email)
 	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			if err := s.Limiter.RecordFailure(ctx, email); err != nil {
+				return AuthResponse{}, fmt.Errorf("record login failure: %w", err)
+			}
+			return AuthResponse{}, ErrInvalidCredentials
+		}
 		return AuthResponse{}, fmt.Errorf("find user: %w", err)
 	}
 	valid, _ := auth.VerifyPassword(password, user.PasswordHash)
 	if !valid {
-		if s.Limiter != nil {
-			_ = s.Limiter.RecordFailure(ctx, email)
+		if err := s.Limiter.RecordFailure(ctx, email); err != nil {
+			return AuthResponse{}, fmt.Errorf("record login failure: %w", err)
 		}
 		return AuthResponse{}, ErrInvalidCredentials
 	}
-	if s.Limiter != nil {
-		_ = s.Limiter.ClearFailures(ctx, email)
+	if err := s.Limiter.ClearFailures(ctx, email); err != nil {
+		return AuthResponse{}, fmt.Errorf("clear login failures: %w", err)
 	}
 	return s.issueSession(ctx, user)
 }
@@ -132,48 +141,56 @@ func (s AuthService) Refresh(ctx context.Context, refreshToken string) (AuthResp
 	if refreshToken == "" || s.Repository == nil {
 		return AuthResponse{}, ErrSessionNotFound
 	}
-	hash := hashRefreshToken(refreshToken)
-	session, err := s.Repository.FindSessionByTokenHash(ctx, hash)
+	repo, ok := s.Repository.(AtomicAuthRepository)
+	if !ok {
+		return AuthResponse{}, errors.New("atomic auth repository unavailable")
+	}
+	newToken, err := randomRefreshToken()
 	if err != nil {
-		return AuthResponse{}, fmt.Errorf("find session: %w", err)
+		return AuthResponse{}, err
 	}
-	if session.RevokedAt != nil {
-		_ = s.Repository.RevokeAllSessions(ctx, session.UserID, time.Now().UTC())
-		return AuthResponse{}, ErrRefreshReuse
+	ttl := s.RefreshTTL
+	if ttl <= 0 {
+		ttl = auth.RefreshTokenDuration
 	}
-	if !time.Now().UTC().Before(session.ExpiresAt) {
-		return AuthResponse{}, ErrSessionNotFound
+	session := SessionRecord{ID: uuid.New(), TokenHash: hashRefreshToken(newToken), ExpiresAt: time.Now().UTC().Add(ttl)}
+	user, err := repo.RotateSession(ctx, hashRefreshToken(refreshToken), session)
+	if err != nil {
+		return AuthResponse{}, err
 	}
-	if err := s.Repository.RevokeSession(ctx, session.ID, time.Now().UTC()); err != nil {
-		return AuthResponse{}, fmt.Errorf("rotate session: %w", err)
-	}
-	user, err := s.Repository.FindUserByID(ctx, session.UserID)
-	if err != nil || user.ID != session.UserID {
-		return AuthResponse{}, ErrSessionNotFound
-	}
-	return s.issueSession(ctx, user)
+	return s.signSession(user, newToken)
 }
 
 func (s AuthService) issueSession(ctx context.Context, user UserRecord) (AuthResponse, error) {
-	accessTTL := s.AccessTTL
-	if accessTTL <= 0 {
-		accessTTL = auth.AccessTokenDuration
+	repo, ok := s.Repository.(AtomicAuthRepository)
+	if !ok {
+		return AuthResponse{}, errors.New("atomic auth repository unavailable")
 	}
 	refreshTTL := s.RefreshTTL
 	if refreshTTL <= 0 {
 		refreshTTL = auth.RefreshTokenDuration
 	}
-	accessToken, err := auth.GenerateToken(ids.UserID(user.ID), s.JWTSecret, accessTTL)
-	if err != nil {
-		return AuthResponse{}, fmt.Errorf("generate access token: %w", err)
-	}
 	refreshToken, err := randomRefreshToken()
 	if err != nil {
 		return AuthResponse{}, fmt.Errorf("generate refresh token: %w", err)
 	}
+	session := SessionRecord{ID: uuid.New(), UserID: user.ID, TokenHash: hashRefreshToken(refreshToken), ExpiresAt: time.Now().UTC().Add(refreshTTL)}
+	user, err = repo.IssueSession(ctx, user, session)
+	if err != nil {
+		return AuthResponse{}, err
+	}
+	return s.signSession(user, refreshToken)
+}
+
+func (s AuthService) signSession(user UserRecord, refreshToken string) (AuthResponse, error) {
+	ttl := s.AccessTTL
+	if ttl <= 0 {
+		ttl = auth.AccessTokenDuration
+	}
 	now := time.Now().UTC()
-	if err := s.Repository.CreateSession(ctx, SessionRecord{ID: uuid.New(), UserID: user.ID, TokenHash: hashRefreshToken(refreshToken), ExpiresAt: now.Add(refreshTTL)}); err != nil {
-		return AuthResponse{}, fmt.Errorf("create session: %w", err)
+	accessToken, err := auth.GenerateVersionedTokenWithTimes(ids.UserID(user.ID), s.JWTSecret, user.AuthVersion, now, now.Add(ttl))
+	if err != nil {
+		return AuthResponse{}, fmt.Errorf("generate access token: %w", err)
 	}
 	return AuthResponse{AccessToken: accessToken, RefreshToken: refreshToken, User: user}, nil
 }
@@ -204,6 +221,9 @@ func (s AuthService) Register(ctx context.Context, email, password, fullName str
 	if err == nil && existing.ID != uuid.Nil {
 		return AuthResponse{}, ErrEmailExists
 	}
+	if err != nil && !errors.Is(err, ErrInvalidCredentials) {
+		return AuthResponse{}, fmt.Errorf("find user: %w", err)
+	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		return AuthResponse{}, fmt.Errorf("hash password: %w", err)
@@ -231,37 +251,39 @@ func (s AuthService) ForgotPassword(ctx context.Context, email string) error {
 		return nil
 	}
 	user, err := s.Repository.FindUserByEmail(ctx, trimmed)
-	if err != nil || user.ID == uuid.Nil {
+	if errors.Is(err, ErrInvalidCredentials) || (err == nil && user.ID == uuid.Nil) {
 		return nil
 	}
-	if s.TokenStore != nil {
-		token := uuid.New().String()
-		_ = s.TokenStore.CreateResetToken(ctx, token, user.ID, 15*time.Minute)
+	if err != nil {
+		return err
 	}
-	return nil
+	repo, ok := s.Repository.(AtomicAuthRepository)
+	if !ok {
+		return errors.New("atomic auth repository unavailable")
+	}
+	token, err := randomRefreshToken()
+	if err != nil {
+		return err
+	}
+	return repo.CreateResetVerifier(ctx, token, user.ID, 15*time.Minute)
 }
 
 func (s AuthService) ResetPassword(ctx context.Context, token, newPassword string) error {
-	if strings.TrimSpace(token) == "" || s.TokenStore == nil || s.Repository == nil {
+	if strings.TrimSpace(token) == "" || s.Repository == nil {
 		return ErrResetTokenInvalid
 	}
 	if err := ValidatePassword(newPassword); err != nil {
 		return err
 	}
-	userID, err := s.TokenStore.ConsumeResetToken(ctx, strings.TrimSpace(token))
-	if err != nil || userID == uuid.Nil {
-		return ErrResetTokenInvalid
+	repo, ok := s.Repository.(AtomicAuthRepository)
+	if !ok {
+		return errors.New("atomic auth repository unavailable")
 	}
 	newHash, err := auth.HashPassword(newPassword)
 	if err != nil {
 		return fmt.Errorf("hash new password: %w", err)
 	}
-	if err := s.Repository.UpdatePasswordHash(ctx, userID, newHash); err != nil {
-		return fmt.Errorf("update password hash: %w", err)
-	}
-	_ = s.Repository.RevokeAllSessions(ctx, userID, time.Now().UTC())
-	_ = s.TokenStore.SetUserRevocation(ctx, userID, 15*time.Minute)
-	return nil
+	return repo.ResetPasswordAtomic(ctx, strings.TrimSpace(token), newHash)
 }
 
 func (s AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, oldPassword, newPassword string) error {
@@ -269,8 +291,11 @@ func (s AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, oldPa
 		return errors.New("auth service: nil repository")
 	}
 	user, err := s.Repository.FindUserByID(ctx, userID)
-	if err != nil || user.ID != userID {
+	if errors.Is(err, ErrInvalidCredentials) || (err == nil && user.ID != userID) {
 		return ErrSessionNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("find user: %w", err)
 	}
 	valid, _ := auth.VerifyPassword(oldPassword, user.PasswordHash)
 	if !valid {
@@ -283,14 +308,11 @@ func (s AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, oldPa
 	if err != nil {
 		return fmt.Errorf("hash new password: %w", err)
 	}
-	if err := s.Repository.UpdatePasswordHash(ctx, userID, newHash); err != nil {
-		return fmt.Errorf("update password hash: %w", err)
+	repo, ok := s.Repository.(AtomicAuthRepository)
+	if !ok {
+		return errors.New("atomic auth repository unavailable")
 	}
-	_ = s.Repository.RevokeAllSessions(ctx, userID, time.Now().UTC())
-	if s.TokenStore != nil {
-		_ = s.TokenStore.SetUserRevocation(ctx, userID, 15*time.Minute)
-	}
-	return nil
+	return repo.ChangePasswordAtomic(ctx, userID, user.PasswordHash, newHash)
 }
 
 func ValidatePassword(password string) error {

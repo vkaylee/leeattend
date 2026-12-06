@@ -12,6 +12,7 @@ import (
 type memoryAuthRepo struct {
 	user     UserRecord
 	sessions map[string]SessionRecord
+	tokens   map[string]uuid.UUID
 }
 
 func (m *memoryAuthRepo) FindUserByEmail(_ context.Context, email string) (UserRecord, error) {
@@ -76,29 +77,57 @@ func (m *memoryAuthRepo) UpdatePasswordHash(_ context.Context, uid uuid.UUID, ha
 	return ErrSessionNotFound
 }
 
-type memoryTokenStore struct {
-	tokens      map[string]uuid.UUID
-	revocations map[uuid.UUID]time.Duration
+func (m *memoryAuthRepo) IssueSession(ctx context.Context, user UserRecord, s SessionRecord) (UserRecord, error) {
+	if user.PasswordHash != m.user.PasswordHash {
+		return UserRecord{}, ErrInvalidCredentials
+	}
+	return m.user, m.CreateSession(ctx, s)
 }
-
-func (m *memoryTokenStore) CreateResetToken(_ context.Context, token string, uid uuid.UUID, _ time.Duration) error {
+func (m *memoryAuthRepo) RotateSession(ctx context.Context, hash string, s SessionRecord) (UserRecord, error) {
+	old, err := m.FindSessionByTokenHash(ctx, hash)
+	if err != nil {
+		return UserRecord{}, err
+	}
+	if old.RevokedAt != nil {
+		return UserRecord{}, ErrRefreshReuse
+	}
+	if !time.Now().Before(old.ExpiresAt) {
+		return UserRecord{}, ErrSessionNotFound
+	}
+	_ = m.RevokeSession(ctx, old.ID, time.Now())
+	s.UserID = old.UserID
+	return m.user, m.CreateSession(ctx, s)
+}
+func (m *memoryAuthRepo) ChangePasswordAtomic(_ context.Context, id uuid.UUID, old, newHash string) error {
+	if m.user.ID != id || m.user.PasswordHash != old {
+		return ErrCurrentPassword
+	}
+	m.user.PasswordHash = newHash
+	m.user.AuthVersion++
+	return nil
+}
+func (m *memoryAuthRepo) CreateResetVerifier(_ context.Context, token string, uid uuid.UUID, _ time.Duration) error {
+	if m.tokens == nil {
+		m.tokens = make(map[string]uuid.UUID)
+	}
 	m.tokens[token] = uid
 	return nil
 }
-
-func (m *memoryTokenStore) ConsumeResetToken(_ context.Context, token string) (uuid.UUID, error) {
-	uid, ok := m.tokens[token]
-	if !ok {
-		return uuid.Nil, ErrResetTokenInvalid
+func (m *memoryAuthRepo) ResetPasswordAtomic(_ context.Context, token, hash string) error {
+	if _, ok := m.tokens[token]; !ok {
+		return ErrResetTokenInvalid
 	}
 	delete(m.tokens, token)
-	return uid, nil
-}
-
-func (m *memoryTokenStore) SetUserRevocation(_ context.Context, uid uuid.UUID, ttl time.Duration) error {
-	m.revocations[uid] = ttl
+	m.user.PasswordHash = hash
+	m.user.AuthVersion++
 	return nil
 }
+
+type allowLoginLimiter struct{}
+
+func (allowLoginLimiter) IsLocked(context.Context, string) (bool, error) { return false, nil }
+func (allowLoginLimiter) RecordFailure(context.Context, string) error    { return nil }
+func (allowLoginLimiter) ClearFailures(context.Context, string) error    { return nil }
 
 func (m *memoryAuthRepo) UpdateUserProfile(_ context.Context, uid uuid.UUID, req UpdateUserProfileRequest) (UserRecord, error) {
 	if m.user.ID != uid {
@@ -141,6 +170,7 @@ func TestAuthService_LoginAndRotateSession(t *testing.T) {
 
 	svc := AuthService{
 		Repository: repo,
+		Limiter:    allowLoginLimiter{},
 		JWTSecret:  "jwt-secret-with-sufficient-length-32-bytes!!",
 		AccessTTL:  15 * time.Minute,
 		RefreshTTL: 7 * 24 * time.Hour,
@@ -174,13 +204,8 @@ func TestAuthService_RegisterAndSelfService(t *testing.T) {
 	repo := &memoryAuthRepo{
 		sessions: make(map[string]SessionRecord),
 	}
-	tokenStore := &memoryTokenStore{
-		tokens:      make(map[string]uuid.UUID),
-		revocations: make(map[uuid.UUID]time.Duration),
-	}
 	svc := AuthService{
 		Repository: repo,
-		TokenStore: tokenStore,
 		JWTSecret:  "jwt-secret-with-sufficient-length-32-bytes!!",
 	}
 
@@ -221,11 +246,11 @@ func TestAuthService_RegisterAndSelfService(t *testing.T) {
 	if err := svc.ForgotPassword(context.Background(), "user@example.com"); err != nil {
 		t.Fatalf("unexpected forgot password error: %v", err)
 	}
-	if len(tokenStore.tokens) != 1 {
-		t.Fatalf("expected 1 reset token, got %d", len(tokenStore.tokens))
+	if len(repo.tokens) != 1 {
+		t.Fatalf("expected 1 reset token, got %d", len(repo.tokens))
 	}
 	var resetTok string
-	for k := range tokenStore.tokens {
+	for k := range repo.tokens {
 		resetTok = k
 	}
 
@@ -234,8 +259,8 @@ func TestAuthService_RegisterAndSelfService(t *testing.T) {
 		t.Fatalf("unexpected reset password error: %v", err)
 	}
 	// Token should be consumed
-	if len(tokenStore.tokens) != 0 {
-		t.Fatalf("expected reset token to be consumed, got %d", len(tokenStore.tokens))
+	if len(repo.tokens) != 0 {
+		t.Fatalf("expected reset token to be consumed, got %d", len(repo.tokens))
 	}
 	// Old token cannot be reused
 	if err := svc.ResetPassword(context.Background(), resetTok, "anotherSecret3!"); err != ErrResetTokenInvalid {

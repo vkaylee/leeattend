@@ -72,8 +72,8 @@ fi
 
 echo ""
 echo "--- Static check 5: token-revocation implementation references ---"
-REVOCATION_SRC="apiserver/internal/infra/redis/revocation.go"
-if [ -f "$REVOCATION_SRC" ] && grep -q 'IsSignatureRevoked' "$REVOCATION_SRC" && grep -q 'UserRevokedAt' "$REVOCATION_SRC" && grep -q 'SetUserRevocation' "$REVOCATION_SRC"; then
+REVOCATION_SRC="apiserver/internal/repository/tenure_sql.go"
+if [ -f "$REVOCATION_SRC" ] && grep -q 'revokeUserSessionsDBTX' "$REVOCATION_SRC" && grep -q 'auth_version' "$REVOCATION_SRC"; then
     pass_check "Expected token-revocation references found in $REVOCATION_SRC"
 else
     fail_check "Token-revocation references" "One or more expected references missing from $REVOCATION_SRC"
@@ -108,16 +108,5 @@ if [ $FAILED -gt 0 ]; then
     exit 1
 else
     echo "STATUS: STATIC CHECKS PASSED (not a runtime security proof)"
-    exit 0
-fi
-
-echo ""
-echo "=========================================================="
-echo "Security Audit Summary: $PASSED_CHECKS/$TOTAL_CHECKS checks passed."
-if [ $FAILED -gt 0 ]; then
-    echo "STATUS: FAILED ($FAILED errors found)"
-    exit 1
-else
-    echo "STATUS: PASSED (Zero security violations detected)"
     exit 0
 fi

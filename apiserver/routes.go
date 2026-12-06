@@ -13,22 +13,15 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/infra/external"
 	"github.com/vkaylee/leeattend/apiserver/internal/infra/health"
 	httpinfra "github.com/vkaylee/leeattend/apiserver/internal/infra/http"
-	redisinfra "github.com/vkaylee/leeattend/apiserver/internal/infra/redis"
 	"github.com/vkaylee/leeattend/apiserver/internal/repository"
 	"github.com/vkaylee/leeattend/apiserver/internal/service"
 )
 
-func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra.Client, authHandler *api.AuthHandler, logger *slog.Logger) http.Handler {
+func buildRouter(cfg *config.Config, db repository.DBTX, rateLimiter httpinfra.RateLimiterBackend, authHandler *api.AuthHandler, logger *slog.Logger) http.Handler {
 
 	router := chi.NewRouter()
 
-	var revocationChecker httpinfra.TokenRevocationChecker
-	var rateLimiter httpinfra.RateLimiterBackend
-	if redisClient != nil {
-		revocationChecker = redisClient
-		rateLimiter = redisClient
-	}
-	protectedRouter := router.With(httpinfra.AuthMiddlewareWithRevocation(cfg.JWTSecret.Expose(), nil, revocationChecker))
+	protectedRouter := router.With(httpinfra.AuthMiddlewareWithRevocation(cfg.JWTSecret.Expose(), nil, repository.AuthRepository{DB: db}))
 
 	organizationAuthorizer := repository.OrganizationAuthorizer{DB: db}
 	organizationRepo := repository.OrganizationRepository{DB: db}
@@ -45,7 +38,7 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 			logger.Warn("crypto service initialization failed", "error", err)
 		}
 	}
-	rbacRepo := repository.OrganizationRBACRepository{SystemDB: db, Revoker: redisClient}
+	rbacRepo := repository.OrganizationRBACRepository{SystemDB: db}
 	rbacHandler := &api.OrganizationRBACHandler{Repository: rbacRepo, Authorizer: organizationAuthorizer}
 	storageHandler := &api.StorageConfigHandler{
 		Repository:    repository.StorageConfigRepository{SystemDB: db},
@@ -56,8 +49,29 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	authHandler.Authorizer = organizationAuthorizer
 
 	registerOrganizationRoutes(protectedRouter, organizationHandler, rbacHandler, storageHandler)
-	healthHandler := health.NewHandler(Version, nil, nil)
+	healthHandler := health.NewHandler(Version, db)
 	healthHandler.SetLive(true)
+	registerWorkforceHandlers(protectedRouter, cfg, db, cryptoService, organizationAuthorizer)
+	registerTimeHandlers(protectedRouter, cfg, db, organizationAuthorizer)
+	registerBusinessHandlers(protectedRouter, cfg, db, organizationAuthorizer)
+	registerOperationsHandlers(protectedRouter, cfg, db, organizationAuthorizer)
+	registerPublicRoutes(router, healthHandler)
+	registerPublicAuthRoutes(router, authHandler)
+	registerAuthRoutes(protectedRouter, authHandler)
+	rateLimitConfig := httpinfra.RateLimitConfig{
+		MaxReadRequests:  uint64(cfg.RateLimitMaxRead),
+		MaxWriteRequests: uint64(cfg.RateLimitMaxWrite),
+		WindowSecs:       uint64(cfg.RateLimitWindowSecs),
+	}
+	return httpinfra.Chain(
+		httpinfra.RequestIDMiddleware(),
+		httpinfra.RateLimitMiddleware(rateLimitConfig, cfg.JWTSecret.Expose(), rateLimiter),
+		httpinfra.LocaleMiddleware(),
+		httpinfra.CORSMiddleware(cfg.AllowedOrigins),
+	)(router)
+}
+
+func registerWorkforceHandlers(protectedRouter chi.Router, cfg *config.Config, db repository.DBTX, cryptoService *crypto.Service, organizationAuthorizer repository.OrganizationAuthorizer) {
 	departmentRepo := repository.DepartmentRepository{DB: db}
 	departmentHandler := &api.DepartmentHandler{Repository: departmentRepo, Authorizer: organizationAuthorizer}
 
@@ -68,7 +82,7 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	recruitmentRepo := repository.RecruitmentSourceRepository{DB: db}
 	recruitmentHandler := &api.RecruitmentSourceHandler{Repository: recruitmentRepo, Authorizer: organizationAuthorizer}
 	registerPeopleRoutes(protectedRouter, departmentHandler, locationHandler, employerHandler, recruitmentHandler)
-	employeeRepo := repository.EmployeeRepository{DB: db, Revoker: redisClient}
+	employeeRepo := repository.EmployeeRepository{DB: db}
 	employeeIdentityRepo := repository.EmployeeIdentityRepository{DB: db}
 	identityHasher, _ := identity.NewHasher(cfg.IdentityLookupHMACSecret.Expose())
 	employeeHandler := &api.EmployeeHandler{
@@ -80,12 +94,13 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 		Authorizer:      organizationAuthorizer,
 		Audit:           repository.AuditLogWriter{DB: db},
 	}
-	employeeImportRepo := repository.EmployeeImportRepository{DB: db, Revoker: redisClient}
+	employeeImportRepo := repository.EmployeeImportRepository{DB: db}
 	employeeImportHandler := &api.EmployeeImportHandler{
 		Repository: employeeImportRepo,
 		Queue: repository.EmployeeImportQueue{
-			RedisClient: redisClient,
-			Repo:        employeeImportRepo,
+			Repo:       employeeImportRepo,
+			StorageDir: cfg.StorageDir,
+			Crypto:     cryptoService,
 		},
 		Authorizer: organizationAuthorizer,
 		StorageDir: cfg.StorageDir,
@@ -96,6 +111,19 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	employeeDepartmentHandler := &api.EmployeeDepartmentHandler{Repository: employeeDepartmentRepo, Authorizer: organizationAuthorizer}
 	compensationHistoryRepo := repository.CompensationHistoryRepository{DB: db}
 	compensationHistoryHandler := &api.CompensationHistoryHandler{Repository: compensationHistoryRepo, Authorizer: organizationAuthorizer}
+	identityMatchGate := httpinfra.FeatureFlagMiddleware("ff_employee_identity_match", func(ctx context.Context, key string) (bool, error) {
+		flag, err := (repository.OrganizationRepository{DB: db}).GetFeatureFlag(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		return flag.Enabled, nil
+	})
+	registerEmployeeRoutes(protectedRouter, identityMatchGate, employeeHandler, employeeImportHandler, employeeConditionHandler, employeeDepartmentHandler, compensationHistoryHandler)
+	registerEmploymentHandlers(protectedRouter, db, organizationAuthorizer, employeeRepo)
+}
+
+func registerTimeHandlers(protectedRouter chi.Router, cfg *config.Config, db repository.DBTX, organizationAuthorizer repository.OrganizationAuthorizer) {
+	organizationRepo := repository.OrganizationRepository{DB: db}
 	attendanceRepo := repository.AttendanceRepository{DB: db}
 	attendanceHandler := &api.AttendanceHandler{Repository: attendanceRepo, Authorizer: organizationAuthorizer}
 	attendanceLogsHandler := &api.AttendanceLogsHandler{Repository: attendanceRepo, Authorizer: organizationAuthorizer, StorageDir: cfg.StorageDir}
@@ -106,10 +134,6 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	registerOvertimeRoutes(protectedRouter, overtimeHandler)
 	shiftRepo := repository.ShiftRepository{DB: db}
 	shiftHandler := &api.ShiftHandler{Repository: shiftRepo, Authorizer: organizationAuthorizer}
-	employeeAssignmentRepo := repository.EmployeeAssignmentRepository{DB: db}
-	assignmentRuleRepo := repository.AssignmentRuleRepository{DB: db}
-	assignmentHistoryRepo := repository.AssignmentHistoryRepository{DB: db}
-	assignmentHandler := &api.AssignmentHandler{Assignments: employeeAssignmentRepo, Rules: assignmentRuleRepo, History: assignmentHistoryRepo, Employees: employeeRepo, Authorizer: organizationAuthorizer}
 	registerAttendanceRoutes(protectedRouter, attendanceHandler, attendanceLogsHandler, attendancePolicyHandler)
 	patternRepo := repository.WorkingPatternRepository{DB: db}
 	patternHandler := &api.WorkingPatternHandler{Repository: patternRepo, Authorizer: organizationAuthorizer, Compliance: patternRepo}
@@ -122,20 +146,6 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	segmentRepo := repository.WorkSegmentRepository{DB: db}
 	segmentHandler := &api.WorkSegmentHandler{Repository: segmentRepo, Authorizer: organizationAuthorizer}
 	registerSchedulingRoutes(protectedRouter, shiftHandler, patternHandler, rosterHandler, scheduleHandler, swapHandler, segmentHandler)
-	identityMatchGate := httpinfra.FeatureFlagMiddleware("ff_employee_identity_match", func(ctx context.Context, key string) (bool, error) {
-		flag, err := organizationRepo.GetFeatureFlag(ctx, key)
-		if err != nil {
-			return false, err
-		}
-		return flag.Enabled, nil
-	})
-	registerEmployeeRoutes(protectedRouter, identityMatchGate, employeeHandler, employeeImportHandler, employeeConditionHandler, employeeDepartmentHandler, compensationHistoryHandler)
-	customFieldRepo := repository.CustomFieldRepository{DB: db}
-	customFieldHandler := &api.CustomFieldHandler{Repository: customFieldRepo, Authorizer: organizationAuthorizer}
-	contractRepo := repository.ContractRepository{DB: db}
-	employmentRepo := repository.EmploymentRepository{DB: db, Revoker: redisClient}
-	contractEmploymentHandler := &api.ContractEmploymentHandler{Contracts: contractRepo, Employments: employmentRepo, CustomFields: customFieldRepo, Authorizer: organizationAuthorizer}
-	registerEmploymentRoutes(protectedRouter, contractEmploymentHandler, assignmentHandler, customFieldHandler)
 	leaveRepo := repository.LeaveRepository{DB: db}
 	leaveHandler := &api.LeaveHandler{
 		Repository:       leaveRepo,
@@ -163,6 +173,23 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 		}
 		return flag.Enabled, nil
 	})), essHandler)
+}
+
+func registerEmploymentHandlers(protectedRouter chi.Router, db repository.DBTX, organizationAuthorizer repository.OrganizationAuthorizer, employeeRepo repository.EmployeeRepository) {
+	employeeAssignmentRepo := repository.EmployeeAssignmentRepository{DB: db}
+	assignmentRuleRepo := repository.AssignmentRuleRepository{DB: db}
+	assignmentHistoryRepo := repository.AssignmentHistoryRepository{DB: db}
+	assignmentHandler := &api.AssignmentHandler{Assignments: employeeAssignmentRepo, Rules: assignmentRuleRepo, History: assignmentHistoryRepo, Employees: employeeRepo, Authorizer: organizationAuthorizer}
+	customFieldRepo := repository.CustomFieldRepository{DB: db}
+	customFieldHandler := &api.CustomFieldHandler{Repository: customFieldRepo, Authorizer: organizationAuthorizer}
+	contractRepo := repository.ContractRepository{DB: db}
+	employmentRepo := repository.EmploymentRepository{DB: db}
+	contractEmploymentHandler := &api.ContractEmploymentHandler{Contracts: contractRepo, Employments: employmentRepo, CustomFields: customFieldRepo, Authorizer: organizationAuthorizer}
+	registerEmploymentRoutes(protectedRouter, contractEmploymentHandler, assignmentHandler, customFieldHandler)
+}
+
+func registerBusinessHandlers(protectedRouter chi.Router, cfg *config.Config, db repository.DBTX, organizationAuthorizer repository.OrganizationAuthorizer) {
+	payrollRepo := repository.PayrollRepository{DB: db}
 	workflowRepo := repository.ApprovalWorkflowRepository{DB: db, SystemDB: db}
 	workflowHandler := &api.ApprovalWorkflowHandler{Repository: workflowRepo, Authorizer: organizationAuthorizer}
 	registerWorkflowRoutes(protectedRouter, workflowHandler)
@@ -202,6 +229,9 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	}
 	registerLifecycleRoutes(protectedRouter, conditionHandler, phaseHandler, lifecycleHandler)
 
+}
+
+func registerOperationsHandlers(protectedRouter chi.Router, cfg *config.Config, db repository.DBTX, organizationAuthorizer repository.OrganizationAuthorizer) {
 	systemHealthHandler := &api.SystemHealthHandler{Authorizer: organizationAuthorizer}
 
 	systemSettingsRepo := repository.SystemSettingsRepository{DB: db}
@@ -209,7 +239,6 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 		Authorizer:  organizationAuthorizer,
 		Settings:    systemSettingsRepo,
 		EmailSender: service.EmailService{Settings: systemSettingsRepo},
-		Redis:       redisClient,
 	}
 	registerSystemRoutes(protectedRouter, systemHealthHandler, systemAdminHandler)
 
@@ -217,7 +246,6 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	monitorHandler := &api.MonitorHandler{
 		Repo:       monitorRepo,
 		Authorizer: organizationAuthorizer,
-		Redis:      redisClient,
 		JWTSecret:  cfg.JWTSecret.Expose(),
 	}
 	auditLogHandler := &api.AuditLogHandler{
@@ -225,9 +253,6 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 		Authorizer: organizationAuthorizer,
 	}
 	registerMonitorRoutes(protectedRouter, monitorHandler, auditLogHandler)
-	registerPublicRoutes(router, healthHandler)
-	registerPublicAuthRoutes(router, authHandler)
-	registerAuthRoutes(protectedRouter, authHandler)
 	preferencesRepo := repository.DashboardPreferencesRepository{DB: db}
 	preferencesHandler := &api.DashboardPreferencesHandler{Repository: preferencesRepo, Authorizer: organizationAuthorizer}
 	dashboardAnalyticsRepo := repository.DashboardAnalyticsRepository{DB: db}
@@ -237,15 +262,4 @@ func buildRouter(cfg *config.Config, db repository.DBTX, redisClient *redisinfra
 	}
 	registerDashboardRoutes(protectedRouter, preferencesHandler, dashboardAnalyticsHandler)
 
-	rateLimitConfig := httpinfra.RateLimitConfig{
-		MaxReadRequests:  uint64(cfg.RateLimitMaxRead),
-		MaxWriteRequests: uint64(cfg.RateLimitMaxWrite),
-		WindowSecs:       uint64(cfg.RateLimitWindowSecs),
-	}
-	return httpinfra.Chain(
-		httpinfra.RequestIDMiddleware(),
-		httpinfra.RateLimitMiddleware(rateLimitConfig, cfg.JWTSecret.Expose(), rateLimiter),
-		httpinfra.LocaleMiddleware(),
-		httpinfra.CORSMiddleware(cfg.AllowedOrigins),
-	)(router)
 }

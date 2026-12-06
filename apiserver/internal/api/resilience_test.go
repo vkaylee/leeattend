@@ -155,31 +155,21 @@ func TestResilience_TransactionRollback(t *testing.T) {
 	}
 }
 
-// TestResilience_RedisDowntimeGracefulFallback verifies that cache errors do not crash endpoints.
-func TestResilience_RedisDowntimeGracefulFallback(t *testing.T) {
-	var redisOnline atomic.Bool
-	redisOnline.Store(false)
+type unavailableRateLimiter struct{}
 
-	getCachedData := func(key string) (string, error) {
-		if !redisOnline.Load() {
-			// Redis down: log warning, bypass cache, fetch from source of truth
-			return "fallback_from_primary_source", nil
-		}
-		return "cached_value", nil
-	}
+func (unavailableRateLimiter) CheckRateLimit(context.Context, string, uint64) (uint64, error) {
+	return 0, errors.New("database unavailable")
+}
 
-	val, err := getCachedData("test:key")
-	if err != nil {
-		t.Fatalf("expected graceful fallback when Redis is down, got error: %v", err)
-	}
-	if val != "fallback_from_primary_source" {
-		t.Fatalf("expected fallback data, got %q", val)
-	}
-
-	// Redis recovers
-	redisOnline.Store(true)
-	val, err = getCachedData("test:key")
-	if err != nil || val != "cached_value" {
-		t.Fatalf("expected cached data after recovery, got val=%q err=%v", val, err)
+func TestResilience_RateLimitDatabaseFailureDeniesRequest(t *testing.T) {
+	called := false
+	handler := httpinfra.RateLimitMiddleware(httpinfra.DefaultRateLimitConfig(), "", unavailableRateLimiter{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/employees", nil))
+	if recorder.Code != http.StatusServiceUnavailable || called {
+		t.Fatalf("dependency failure bypassed limiter: status=%d called=%v", recorder.Code, called)
 	}
 }

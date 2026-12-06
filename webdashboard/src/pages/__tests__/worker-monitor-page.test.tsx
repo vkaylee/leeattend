@@ -413,7 +413,7 @@ describe("WorkerMonitorPage", () => {
             recentJobs: [],
             isLoading: false,
             isFetching: false,
-            error: new Error("Redis connection failed"),
+            error: new Error("Queue connection failed"),
             refetch: vi.fn(),
         });
 

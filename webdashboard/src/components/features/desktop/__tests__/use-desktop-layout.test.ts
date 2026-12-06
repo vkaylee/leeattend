@@ -15,7 +15,7 @@ describe("useDesktopLayout", () => {
 
     expect(result.current.enabledIds.length).toBeGreaterThanOrEqual(4);
     expect(result.current.isWidgetEnabled("quick-punch")).toBe(true);
-    expect(result.current.isWidgetEnabled("system-health")).toBe(true);
+    expect(result.current.isWidgetEnabled("today-overview")).toBe(true);
     expect(result.current.isCustomizing).toBe(false);
   });
 
@@ -58,7 +58,7 @@ describe("useDesktopLayout", () => {
 
     act(() => {
       result.current.toggleWidget("quick-punch");
-      result.current.toggleWidget("system-health");
+      result.current.toggleWidget("today-overview");
     });
     expect(result.current.isWidgetEnabled("quick-punch")).toBe(false);
 
@@ -66,6 +66,6 @@ describe("useDesktopLayout", () => {
       result.current.resetToDefault();
     });
     expect(result.current.isWidgetEnabled("quick-punch")).toBe(true);
-    expect(result.current.isWidgetEnabled("system-health")).toBe(true);
+    expect(result.current.isWidgetEnabled("today-overview")).toBe(true);
   });
 });

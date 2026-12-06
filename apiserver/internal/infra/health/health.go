@@ -7,8 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vkaylee/leeattend/apiserver/internal/db/pool"
-	"github.com/vkaylee/leeattend/apiserver/internal/infra/redis"
+	"github.com/jackc/pgx/v5"
 )
 
 type Status string
@@ -25,71 +24,46 @@ type Response struct {
 	Checks        map[string]string `json:"checks,omitempty"`
 }
 
+type Database interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 type Handler struct {
 	version   string
 	startTime time.Time
-	poolMgr   *pool.Manager
-	redisCli  *redis.Client
+	db        Database
 	isLive    atomic.Bool
 }
 
-func NewHandler(version string, poolMgr *pool.Manager, redisCli *redis.Client) *Handler {
-	h := &Handler{version: version, startTime: time.Now().UTC(), poolMgr: poolMgr, redisCli: redisCli}
+func NewHandler(version string, db Database) *Handler {
+	h := &Handler{version: version, startTime: time.Now().UTC(), db: db}
 	h.isLive.Store(true)
 	return h
 }
 
 func (h *Handler) SetLive(live bool) { h.isLive.Store(live) }
 
-// Liveness succeeds without DB or Redis dependencies.
+// Liveness does not depend on database availability.
 func (h *Handler) Liveness(w http.ResponseWriter, _ *http.Request) {
-	status := StatusHealthy
-	code := http.StatusOK
+	status, code := StatusHealthy, http.StatusOK
 	if !h.isLive.Load() {
-		status = StatusUnhealthy
-		code = http.StatusServiceUnavailable
+		status, code = StatusUnhealthy, http.StatusServiceUnavailable
 	}
 	writeJSON(w, code, Response{Status: status, Version: h.version, UptimeSeconds: h.uptime()})
 }
 
-// Readiness performs database and Redis dependency checks.
+// Readiness checks the required PostgreSQL dependency, failing closed if absent.
 func (h *Handler) Readiness(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-
-	checks := make(map[string]string, 2)
-	healthy := true
-	if h.poolMgr == nil {
-		checks["database"] = "ok"
-	} else {
-		sysPool, err := h.poolMgr.SystemPool()
-		if err != nil || sysPool == nil {
-			checks["database"] = "error"
-			healthy = false
-		} else {
-			var one int
-			if err := sysPool.QueryRow(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
-				checks["database"] = "error"
-				healthy = false
-			} else {
-				checks["database"] = "ok"
-			}
+	checks := map[string]string{"database": "error"}
+	status, code := StatusUnhealthy, http.StatusServiceUnavailable
+	if h.db != nil {
+		var one int
+		if err := h.db.QueryRow(ctx, "SELECT 1").Scan(&one); err == nil && one == 1 {
+			checks["database"] = "ok"
+			status, code = StatusHealthy, http.StatusOK
 		}
-	}
-	if h.redisCli == nil {
-		checks["redis"] = "disabled"
-	} else if err := h.redisCli.Ping(ctx); err != nil {
-		checks["redis"] = "error"
-		healthy = false
-	} else {
-		checks["redis"] = "ok"
-	}
-
-	code := http.StatusOK
-	status := StatusHealthy
-	if !healthy {
-		code = http.StatusInternalServerError
-		status = StatusUnhealthy
 	}
 	writeJSON(w, code, Response{Status: status, Version: h.version, UptimeSeconds: h.uptime(), Checks: checks})
 }

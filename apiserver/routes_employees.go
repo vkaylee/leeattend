@@ -28,6 +28,7 @@ func registerEmployeeRoutes(
 	registerRoute(router, "GET /api/v1/employees/{employee_id}/tenures", employee.ListTenures)
 	registerRoute(router, "POST /api/v1/employees/{employee_id}/tenures", employee.CreateTenure)
 	registerRoute(router, "POST /api/v1/employees/{employee_id}/tenures/{tenure_id}/close", employee.CloseTenure)
+	registerRoute(router, "GET /api/v1/employee-import-jobs/{job_id}", employeeImport.GetImportJobStatus)
 	registerRoute(router, "POST /api/v1/employees/upload", employeeImport.Upload)
 	registerRoute(router, "POST /api/v1/employees/import-termination/preview", employeeImport.PreviewTermination)
 	registerRoute(router, "POST /api/v1/employees/import-termination/confirm", employeeImport.ConfirmTermination)

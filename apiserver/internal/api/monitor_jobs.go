@@ -3,15 +3,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/vkaylee/leeattend/apiserver/internal/apperror"
-	"github.com/vkaylee/leeattend/apiserver/internal/auth"
 )
 
 func decodeMonitorJob(metaStr string, fallbackTime time.Time) (MonitorJob, bool) {
@@ -111,38 +108,6 @@ func parseMonitorJobsQuery(r *http.Request) (monitorJobsQuery, bool) {
 	}, true
 }
 
-func legacyRedisMaxScore(cursor string) string {
-	if parsed, err := strconv.ParseInt(cursor, 10, 64); err == nil && parsed > 0 {
-		return fmt.Sprintf("(%d", parsed)
-	}
-	return "+inf"
-}
-
-func (h *MonitorHandler) listLegacyRedisJobs(r *http.Request, query monitorJobsQuery) ([]MonitorJob, *int64) {
-	jobs := make([]MonitorJob, 0)
-	if h.Redis == nil || !h.Redis.IsAvailable() {
-		return jobs, nil
-	}
-	members, scores, err := h.Redis.ZRevRangeByScore(r.Context(), "report:job_list", "-inf", legacyRedisMaxScore(query.legacyCursor), int64(query.limit))
-	if err != nil {
-		return jobs, nil
-	}
-	for _, jid := range members {
-		metaStr, found, err := h.Redis.GetString(r.Context(), fmt.Sprintf("report:meta:%s", jid))
-		if err != nil || !found {
-			continue
-		}
-		if job, ok := decodeMonitorJob(metaStr, time.Now().UTC()); ok && matchesMonitorJobFilter(job, query.status, query.taskType) {
-			jobs = append(jobs, job)
-		}
-	}
-	if len(scores) == query.limit {
-		lastScore := int64(scores[len(scores)-1])
-		return jobs, &lastScore
-	}
-	return jobs, nil
-}
-
 func matchesMonitorJobFilter(job MonitorJob, status string, taskType *string) bool {
 	if status != "" && !strings.EqualFold(job.Status, status) {
 		return false
@@ -165,7 +130,14 @@ func (h *MonitorHandler) GetMonitorJobs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	jobs, nextCursor := h.listLegacyRedisJobs(r, query)
+	jobs := make([]MonitorJob, 0)
+	var nextCursor *int64
+	snapshot, _ := h.buildOperationalSnapshot(r.Context())
+	for _, job := range snapshot.RecentJobs {
+		if matchesMonitorJobFilter(job, query.status, query.taskType) {
+			jobs = append(jobs, job)
+		}
+	}
 	durableJobs := h.fetchDurableJobsSection(r.Context(), ListDurableJobsParams{
 		JobID:    query.jobID,
 		State:    query.state,
@@ -179,15 +151,7 @@ func (h *MonitorHandler) GetMonitorJobs(w http.ResponseWriter, r *http.Request) 
 		Jobs:        jobs,
 		NextCursor:  nextCursor,
 		DurableJobs: durableJobs,
-		Quality: MonitorQuality{
-			DataQuality:      "complete",
-			Freshness:        "fresh",
-			SnapshotSequence: uuid.NewString(),
-			UnknownFields:    make([]string, 0),
-			Redis:            MonitorSourceHealth{Status: "available"},
-			DurableDB:        MonitorSourceHealth{Status: "available"},
-			WorkerHeartbeats: MonitorSourceHealth{Status: "available"},
-		},
+		Quality:     snapshot.Quality,
 	})
 }
 
@@ -258,32 +222,9 @@ func (h *MonitorHandler) GetMonitorCorrelations(w http.ResponseWriter, r *http.R
 	})
 }
 
-func (h *MonitorHandler) canViewJobStatus(r *http.Request, userID uuid.UUID, requesterID *string) bool {
-	if requesterID == nil || *requesterID == "" {
-		return true
-	}
-	reqID, err := uuid.Parse(*requesterID)
-	if err != nil || reqID == userID {
-		return true
-	}
-	return h.Authorizer != nil && h.Authorizer.HasPermission(r.Context(), userID, string(auth.PermissionInfraMonitor))
-}
-
-type legacyJobStatusMeta struct {
-	JobID            uuid.UUID `json:"job_id"`
-	RequesterID      *string   `json:"requester_id"`
-	Status           string    `json:"status"`
-	TotalBatches     uint32    `json:"total_batches"`
-	CompletedBatches uint32    `json:"completed_batches"`
-	FailedBatches    uint32    `json:"failed_batches"`
-	ErrorMessage     *string   `json:"error_message"`
-	CreatedAt        any       `json:"created_at"`
-	CompletedAt      any       `json:"completed_at"`
-}
-
-// 11. GET /api/v1/jobs/{job_id}
+// GetJobStatus returns durable import progress for the requesting user.
 func (h *MonitorHandler) GetJobStatus(w http.ResponseWriter, r *http.Request) {
-	jobID, err := uuid.Parse(r.PathValue("job_id"))
+	id, err := uuid.Parse(r.PathValue("job_id"))
 	if err != nil {
 		writeValidation(w, r)
 		return
@@ -293,47 +234,27 @@ func (h *MonitorHandler) GetJobStatus(w http.ResponseWriter, r *http.Request) {
 		apperror.WriteError(w, r, appErr)
 		return
 	}
-	if h.Redis == nil || !h.Redis.IsAvailable() {
+	repo, ok := h.Repo.(EmployeeImportStatusRepository)
+	if !ok {
+		apperror.WriteError(w, r, apperror.Internal(errors.New("job status unavailable")))
+		return
+	}
+	status, count, err := repo.GetEmployeeImportStatus(r.Context(), id, userID)
+	if errors.Is(err, ErrNotFound) {
 		apperror.WriteError(w, r, apperror.NotFound(apperror.KeyJobNotFound))
 		return
 	}
-	val, found, err := h.Redis.GetString(r.Context(), fmt.Sprintf("report:meta:%s", jobID.String()))
 	if err != nil {
-		apperror.WriteError(w, r, apperror.Internal(err))
+		writeMappedError(w, r, err, nil)
 		return
 	}
-	if !found {
-		apperror.WriteError(w, r, apperror.NotFound(apperror.KeyJobNotFound))
-		return
+	progress := JobProgressStatus{}
+	if status == "completed" {
+		progress.TotalBatches = uint32(count)
+		progress.CompletedBatches = uint32(count)
+		progress.Percentage = 100
 	}
-
-	var meta legacyJobStatusMeta
-	if err := json.Unmarshal([]byte(val), &meta); err != nil {
-		apperror.WriteError(w, r, apperror.Internal(err))
-		return
-	}
-	if !h.canViewJobStatus(r, userID, meta.RequesterID) {
-		writeForbidden(w, r)
-		return
-	}
-
-	var percentage float32
-	if meta.TotalBatches > 0 {
-		percentage = (float32(meta.CompletedBatches) / float32(meta.TotalBatches)) * 100.0
-	}
-	apperror.WriteJSON(w, http.StatusOK, GenericJobStatusResponse{
-		JobID:  meta.JobID,
-		Status: strings.ToLower(meta.Status),
-		Progress: JobProgressStatus{
-			TotalBatches:     meta.TotalBatches,
-			CompletedBatches: meta.CompletedBatches,
-			FailedBatches:    meta.FailedBatches,
-			Percentage:       percentage,
-		},
-		Error:       meta.ErrorMessage,
-		CreatedAt:   meta.CreatedAt,
-		CompletedAt: meta.CompletedAt,
-	})
+	apperror.WriteJSON(w, http.StatusOK, GenericJobStatusResponse{JobID: id, Status: status, Progress: progress})
 }
 
 // 12. GET /api/v1/monitor/jobs/{job_id}

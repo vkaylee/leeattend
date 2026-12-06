@@ -39,6 +39,30 @@ export async function confirmTerminationImport(
   return data;
 }
 
+export interface TerminationJobStatus {
+  job_id: string;
+  result: { success_count: number } | null;
+  status: "pending" | "processing" | "completed" | "failed";
+}
+
+export async function fetchTerminationJobStatus(jobId: string): Promise<TerminationJobStatus> {
+  const res = await apiFetch(`/api/v1/employee-import-jobs/${encodeURIComponent(jobId)}`);
+  if (!res.ok) await ApiError.rejectResponse(res);
+  const body: unknown = await res.json();
+  if (typeof body !== "object" || body === null) throw new ApiError(502, "Invalid import job response");
+  const job = body as Record<string, unknown>;
+  if (job.job_id !== jobId || !["pending", "processing", "completed", "failed"].includes(String(job.status))) {
+    throw new ApiError(502, "Invalid import job response");
+  }
+  if (job.result !== null) {
+    if (typeof job.result !== "object" || Array.isArray(job.result)) throw new ApiError(502, "Invalid import job result");
+    const count = (job.result as Record<string, unknown>).success_count;
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new ApiError(502, "Invalid import job result");
+  }
+  if ((job.status === "completed") !== (job.result !== null)) throw new ApiError(502, "Invalid import job completion");
+  return body as TerminationJobStatus;
+}
+
 /** Download bulk termination Excel template via authenticated fetch */
 export async function downloadTerminationTemplate(lang = "en"): Promise<void> {
   const response = await apiFetch(`/api/v1/employees/import-termination/template?lang=${lang}`);

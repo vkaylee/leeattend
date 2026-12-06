@@ -2376,10 +2376,6 @@
         "title": "快捷操作",
         "description": "常用功能与操作快捷方式"
       },
-      "systemHealth": {
-        "title": "系统状态",
-        "description": "实时监控 API、数据库、Redis、MinIO 和 Worker"
-      },
       "pendingTasks": {
         "title": "待办事项",
         "description": "入职流程与紧急人事事项清单"

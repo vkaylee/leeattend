@@ -1311,6 +1311,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employee-import-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_api_v1_employee_import_jobs_job_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/import-termination/confirm": {
         parameters: {
             query?: never;
@@ -7501,7 +7517,6 @@ export interface components {
             memory: components["schemas"]["MonitorDependencyHealth"];
             outbox_sweeper: components["schemas"]["MonitorDependencyHealth"];
             postgres: components["schemas"]["MonitorDependencyHealth"];
-            redis: components["schemas"]["MonitorDependencyHealth"];
             worker_process: components["schemas"]["MonitorDependencyHealth"];
         };
         MonitorDurableJobsSection: {
@@ -7643,7 +7658,7 @@ export interface components {
             data_quality: string;
             durable_db: components["schemas"]["MonitorSourceHealth"];
             freshness: string;
-            redis: components["schemas"]["MonitorSourceHealth"];
+            queue: components["schemas"]["MonitorSourceHealth"];
             snapshot_sequence: string;
             unknown_fields: string[];
             worker_heartbeats: components["schemas"]["MonitorSourceHealth"];
@@ -13200,6 +13215,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    get_api_v1_employee_import_jobs_job_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted import status; results exist only after committed completion */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        job_id: string;
+                        /** @enum {string} */
+                        status: "pending" | "processing" | "completed" | "failed";
+                        result: {
+                            success_count: number;
+                        } | null;
+                    };
+                };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

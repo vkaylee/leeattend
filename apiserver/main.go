@@ -18,7 +18,8 @@ import (
 	"github.com/vkaylee/leeattend/apiserver/internal/app"
 	"github.com/vkaylee/leeattend/apiserver/internal/config"
 	dbpool "github.com/vkaylee/leeattend/apiserver/internal/db/pool"
-	redisinfra "github.com/vkaylee/leeattend/apiserver/internal/infra/redis"
+	"github.com/vkaylee/leeattend/apiserver/internal/domain/identity"
+	"github.com/vkaylee/leeattend/apiserver/internal/infra/crypto"
 	"github.com/vkaylee/leeattend/apiserver/internal/license"
 	"github.com/vkaylee/leeattend/apiserver/internal/observability"
 	"github.com/vkaylee/leeattend/apiserver/internal/repository"
@@ -111,22 +112,14 @@ func main() {
 
 	}
 
-	var redisClient *redisinfra.Client
-	if rClient, err := redisinfra.NewClient(redisinfra.Config{URL: string(cfg.RedisURL)}); err == nil {
-		redisClient = rClient
-		defer func() { _ = redisClient.Close() }()
-	} else {
-		logger.Warn("redis connection deferred or offline", "error", err)
-	}
-
-	var loginLimiter service.LoginLimiter
-	if redisClient != nil {
-		loginLimiter = redisClient
+	securityState, err := repository.NewSecurityState(authRepo.DB, cfg.IdentityLookupHMACSecret.Expose())
+	if err != nil {
+		logger.Error("security state initialization failed")
+		os.Exit(1)
 	}
 	authService := service.AuthService{
 		Repository: authRepo,
-		Limiter:    loginLimiter,
-		TokenStore: redisClient,
+		Limiter:    securityState,
 		JWTSecret:  cfg.JWTSecret.Expose(),
 	}
 	authHandler := &api.AuthHandler{
@@ -141,7 +134,7 @@ func main() {
 		}
 		return pool
 	}()
-	handler := buildRouter(cfg, db, redisClient, authHandler, logger)
+	handler := buildRouter(cfg, db, securityState, authHandler, logger)
 
 	addr := net.JoinHostPort(cfg.AppHost, strconv.Itoa(cfg.AppPort))
 	server := &http.Server{
@@ -157,22 +150,35 @@ func main() {
 			Logger: logger,
 		},
 		repository.ScheduleOfficePublisher{Publisher: repository.ScheduleRepository{DB: db}},
-		redisClient,
+		repository.MonitorRepository{DB: db, SystemDB: db},
 		logger,
 	)
 	if workerErr != nil {
 		logger.Warn("schedule office worker disabled", "error", workerErr)
 	}
+	identityHasher, identityErr := identity.NewHasher(cfg.IdentityLookupHMACSecret.Expose())
+	cryptoService, cryptoErr := crypto.FromJSON(cfg.EncryptionKeysJSON.Expose())
+	if identityErr != nil || cryptoErr != nil {
+		logger.Error("import security configuration invalid")
+		os.Exit(1)
+	}
+	importWorker := repository.NewEmployeeImportWorker(
+		repository.EmployeeImportRepository{DB: db}, identityHasher, cryptoService,
+		cfg.ImportChunkSize, repository.MonitorRepository{DB: db, SystemDB: db},
+	)
+	importWorker.StorageDir = cfg.StorageDir
 	var hooks []func(context.Context) error
 	if officeWorker != nil {
 		hooks = append(hooks, officeWorker.Shutdown)
 	}
+	hooks = append(hooks, importWorker.Shutdown)
 	application := app.New(server, hooks...)
 	ctx, cancel := app.NotifySignals(context.Background())
 	defer cancel()
 	if officeWorker != nil {
 		officeWorker.Start(ctx)
 	}
+	importWorker.Start(ctx)
 
 	if err := application.Run(ctx); err != nil {
 		logger.Error("server fatal", "error", err)

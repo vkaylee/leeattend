@@ -3,13 +3,37 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/vkaylee/leeattend/apiserver/internal/api"
 )
+
+func TestMonitorHeartbeatWritesAndDeletes(t *testing.T) {
+	var queries []string
+	db := &fakeDBTX{execFn: func(_ context.Context, query string, _ ...any) (pgconn.CommandTag, error) {
+		queries = append(queries, query)
+		return pgconn.NewCommandTag("INSERT 0 1"), nil
+	}}
+	r := MonitorRepository{DB: db}
+	id := uuid.New()
+	if err := r.WriteWorkerHeartbeat(context.Background(), id, "IDLE", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DeleteWorkerHeartbeat(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 3 || !strings.Contains(queries[0], "LIMIT 100") || !strings.Contains(queries[1], "ON CONFLICT (id) DO UPDATE") || !strings.Contains(queries[2], "DELETE FROM worker_heartbeats") {
+		t.Fatalf("unexpected heartbeat queries: %v", queries)
+	}
+	if err := (MonitorRepository{}).WriteWorkerHeartbeat(context.Background(), id, "IDLE", nil, time.Now()); err == nil {
+		t.Fatal("missing database must fail")
+	}
+}
 
 func assertMonitorDomainErrors(t *testing.T, repo MonitorRepository, want error) {
 	t.Helper()
