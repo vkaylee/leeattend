@@ -1,5 +1,7 @@
 # LeeAttend — Data Flow Analysis
 
+> Historical audit; Redis-specific findings are superseded by [ADR-0006](../decisions/0006-postgres-runtime-state.md).
+
 ## System Data Flow Overview
 
 ```

@@ -198,7 +198,7 @@ The Go `apiserver` pulls attendance events from the configured external provider
 
 Configure `LOG_PULL_ENABLED`, `LOG_PULL_BASE_URL`, `LOG_PULL_TOKEN`, `LOG_PULL_ACCOUNT_ID`, `LOG_PULL_MODE`, and bounded interval, timeout, page-size, and concurrency settings. `shadow` mode fetches and normalizes events without attendance writes; `write` mode commits events and the next cursor transactionally.
 
-Provider event identity is deduplicated per organization and attendance source. Report progress remains available at `GET /ws/reports/{job_id}`.
+Provider event identity is deduplicated per organization and attendance source. XLSX reports return synchronously; import job progress uses `GET /api/v1/employee-import-jobs/{job_id}`.
 
 ### 5. Employee Management
 
@@ -994,85 +994,16 @@ Xuất báo cáo chấm công của tổ chức. Hỗ trợ phân trang, sắp x
 
 ---
 
-### 20.1. Real-Time Report Export (WebSocket) - NEW
+### 20.1. Historical report streaming contract (superseded)
 
-#### GET /ws/reports/:job_id (WebSocket)
+> Historical heading retained for existing links. Former report queue/WebSocket and report polling contracts are retired; do not use them as current routes.
 
-Establishes a WebSocket connection to receive real-time progress updates for a report export job.
+Current behavior:
+- XLSX report exports return directly in the HTTP response; no background report job, progress stream or separate result-download step is required.
+- Employee import progress uses `GET /api/v1/employee-import-jobs/{job_id}`. Access is permission-gated and requester-scoped; completed results report committed `success_count`, while pending/processing results remain null.
+- Infrastructure monitoring uses REST/SSE snapshots backed by PostgreSQL durable jobs and worker heartbeats. Missing observations remain unavailable, not fabricated healthy values.
 
-**Connection:**
-```
-GET /ws/reports/550e8400-e29b-41d4-a716-446655440000
-Upgrade: websocket
-Connection: Upgrade
-```
-
-**Protocol:**
-Messages are sent as JSON with a `type` field to discriminate message types.
-
-**Message Types:**
-
-1. **CHUNK (Batch Completion)**
-   ```json
-   {
-     "type": "CHUNK",
-     "job_id": "550e8400-e29b-41d4-a716-446655440000",
-     "batch_id": 5,
-     "batch_index": 5,
-     "total_batches": 350,
-     "progress_percentage": 1,
-     "employees_processed": 100,
-     "timestamp": "2026-02-03T10:15:30Z"
-   }
-   ```
-   **Meaning**: Batch 5 of 350 completed. 1% progress, 100 employees processed.
-
-2. **DONE (Job Completion)**
-   ```json
-   {
-     "type": "DONE",
-     "job_id": "550e8400-e29b-41d4-a716-446655440000",
-     "download_url": "https://s3.../report.xlsx?presigned=...",
-     "total_batches": 350,
-     "timestamp": "2026-02-03T10:25:15Z"
-   }
-   ```
-   **Meaning**: Report generation complete. Download link is ready (24h expiry).
-
-3. **ERROR (Failure)**
-   ```json
-   {
-     "type": "ERROR",
-     "job_id": "550e8400-e29b-41d4-a716-446655440000",
-     "error_message": "Worker process timeout or database connection lost",
-     "timestamp": "2026-02-03T10:16:00Z"
-   }
-   ```
-   **Meaning**: Report generation failed. Retry via HTTP polling or new request.
-
-**Fallback (HTTP Polling):**
-If WebSocket connection fails after 3 retries (1s, 2s, 4s backoff):
-```http
-GET /api/v1/reports/jobs/:job_id
-Response 200:
-{
-  "job_id": "550e8400-...",
-  "status": "processing",
-  "total_batches": 350,
-  "completed_batches": 127,
-  "progress_percentage": 36
-}
-```
-
-**Timeout:**
-- WebSocket connection timeout: 10 minutes (600s)
-- Job expires if not downloaded within 24 hours
-- Partial results auto-cleanup via Redis TTL
-
-**Performance:**
-- Latency: <100ms (vs 1000ms for polling)
-- API calls: 1 WebSocket upgrade (vs ~30 polling requests)
-- Network usage: ~5KB total (vs ~150KB for polling)
+Retired transport examples are omitted to prevent reuse as active API instructions. Decision and recovery constraints: [ADR-0006](../decisions/0006-postgres-runtime-state.md). Current executable API contract: [`apiserver/openapi.yaml`](../../apiserver/openapi.yaml).
 
 ---
 

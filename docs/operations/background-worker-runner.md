@@ -2,7 +2,7 @@
 
 ## Scope
 
-LeeAttend runs background work inside the Go `apiserver` process. PostgreSQL remains authoritative for durable schedule work; Redis provides transport, cache, authentication state, rate limiting, and report progress/pub/sub. No separate worker container or Rust runtime is part of the current deployment.
+LeeAttend runs background work inside the Go `apiserver` process. PostgreSQL stores durable work, authentication state, rate limits, and worker heartbeats. No separate worker container or Rust runtime is part of the current deployment.
 
 ## Runtime topology
 
@@ -14,9 +14,7 @@ HTTP request
   │         ├─ lease heartbeat and fencing token
   │         ├─ publish official schedule work
   │         └─ complete, retry, or dead-letter
-  └─ Redis report/import transport
-       ├─ report metadata, progress, result, Pub/Sub
-       └─ report worker consumes report jobs
+  └─ PostgreSQL durable import work
 ```
 
 `organization_settings` is singleton organization context. Job identity does not contain a client-selected workspace or tenant ID. Business authorization still uses authenticated identity, permissions, ownership, employer, department, and employment boundaries.
@@ -52,36 +50,17 @@ Source: `apiserver/internal/repository/outbox.go`.
 
 PostgreSQL schedule revisions, publication batches, evidence, and audit rows remain business truth. The outbox is transport/work scheduling, not the schedule lifecycle ledger.
 
-## Redis report worker
+## Reports and imports
 
-Source: `apiserver/internal/repository/report_worker.go` and `reports.go`.
+XLSX report exports are generated synchronously. Import work uses durable PostgreSQL jobs; progress reflects committed work.
 
-- `ReportRepository.CreateExportJob` records the accepted report job.
-- `RedisReportQueue` publishes the report envelope to `worker:jobs:high` and stores report metadata.
-- `ReportWorker` consumes the high-priority queue with cancellation-aware `BLPOP`.
-- Large employee selections are chunked; report pages are read with bounded page size.
-- Progress and final result metadata are stored in Redis with expiry.
-- Report result streams use Redis Pub/Sub for WebSocket progress updates.
-- Invalid envelopes and invalid request IDs are ignored without executing work.
-- Redis outage follows the repository's explicit report availability/fallback policy; it must not be represented as fabricated success.
+## Replay retention
 
-Employee import also uses `EmployeeImportQueue` and has a synchronous database fallback for supported operations when Redis is unavailable. Do not remove these producers as part of workspace cleanup without a separate behavior migration and replacement consumer.
-
-## Redis services unrelated to queue transport
-
-Redis remains required for:
-
-- JWT/session revocation and token state.
-- Login and HTTP rate limiting.
-- Report metadata, results, and progress streams.
-- Worker heartbeat and monitor signals.
-- Supported import/report transport.
-
-Removing SaaS workspace scope does not remove Redis.
+Import workbooks and termination replay files are encrypted using the configured application key. Completed jobs retain replay files for 24 hours; the worker checks an explicit PostgreSQL completion record and removes at most 100 files per hourly pass inside the configured `storage/imports` directory. Orphaned, failed and dead-letter files are never automatically deleted: inspect job history and obtain operator authorization before resolving them. Keep historical encryption keys until associated work is resolved. Deploying code does not authorize executing cleanup against the existing dev stack.
 
 ## Shutdown and recovery
 
-The application registers worker shutdown hooks. A worker crash or expired lease makes eligible PostgreSQL schedule work claimable by a later scan. Lease fencing prevents stale workers from committing terminal state. Operators must preserve job IDs and event history, avoid manual deletion of Redis keys or PostgreSQL ledger rows, and use the infrastructure reliability runbook for reconciliation, retry, and dead-letter incidents.
+The application registers worker shutdown hooks. A worker crash or expired lease makes eligible PostgreSQL schedule work claimable by a later scan. Lease fencing prevents stale workers from committing terminal state. Operators must preserve job IDs and event history, avoid manual deletion of PostgreSQL job or ledger rows, and use the infrastructure reliability runbook for reconciliation, retry, and dead-letter incidents.
 
 ## Security and data handling
 
@@ -93,8 +72,7 @@ Run focused tests for:
 
 - outbox deduplication, claim ordering, lease heartbeat, stale-lease fencing, retry backoff, and dead-letter transitions;
 - schedule worker malformed payload, publisher failure, lease loss, startup scan, and shutdown;
-- Redis report queue lifecycle, result storage, cancellation, Pub/Sub, and Redis-unavailable behavior;
-- employee import Redis fallback;
+- employee import retry and crash recovery;
 - auth revocation, login limiting, rate limiting, and monitor freshness/degraded states.
 
 Then run the applicable full LeeDevKit target. Inspect per-phase logs; a final green summary alone is not sufficient evidence.

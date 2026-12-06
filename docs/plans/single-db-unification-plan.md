@@ -5,6 +5,8 @@
 **Execution mode:** Expand → migrate → verify → contract. Destructive schema/API removal only after zero-consumer proof and explicit approval.
 **Scope:** Database schema, Go backend, REST API, authentication, React frontend, tests, scripts, docs, deployment, and observability.
 
+**Runtime-state update (2026-12-06):** Redis key/worker references in this historical execution record are retired by [ADR-0006](../decisions/0006-postgres-runtime-state.md). Use PostgreSQL typed state and outbox; old package commands below are evidence of prior runs, not runnable current instructions. Live rollout limitations remain unchanged.
+
 ## Remaining-work checkpoint — 2026-11-08
 
 **Status: Approved.** User approved implementation and subagent delegation on 2026-11-08. Implement source/migrations and verify on disposable infrastructure; do not apply destructive operations to live DB/MinIO. Phần lịch sử bên dưới không phải inventory hay trạng thái hoàn thành hiện tại; checkpoint này là danh sách công việc còn lại.
@@ -46,7 +48,7 @@ Không dùng danh sách blocker lịch sử làm đầu vào tự động: `inte
 
 Các owner làm song song theo hợp đồng schema/API đã chốt; gửi yêu cầu sửa file ngoài quyền sở hữu cho owner tương ứng. Không chạy formatter/build/test trong lúc wave còn sửa chung; tích hợp xong mới chạy tập trung. Không áp dụng migration trên dữ liệu live, không tạo commit khi chưa được yêu cầu.
 
-Test impact matrix: thay đổi contract bỏ scope/ID; giữ nguyên nghiệp vụ/quyền; kiểm tra malformed/duplicate/missing IDs của entity, dữ liệu rỗng/đã có/partial và concurrent writer, DB/Redis/storage errors/cancellation, 401/403/department/ESS/expiry/admin cuối, dữ liệu cũ/file key cũ và contract breaking cutover không mixed-version, log không PII, restore/lock/reconciliation. Production rollout và live backup/census chưa được thực hiện trong phạm vi source implementation; kiểm chứng trên DB disposable.
+Test impact matrix: thay đổi contract bỏ scope/ID; giữ nguyên nghiệp vụ/quyền; kiểm tra malformed/duplicate/missing IDs của entity, dữ liệu rỗng/đã có/partial và concurrent writer, PostgreSQL runtime-state/storage errors/cancellation, 401/403/department/ESS/expiry/admin cuối, dữ liệu cũ/file key cũ và contract breaking cutover không mixed-version, log không PII, restore/lock/reconciliation. Production rollout và live backup/census chưa được thực hiện trong phạm vi source implementation; kiểm chứng trên DB disposable.
 
 ### Thứ tự triển khai đề xuất
 
@@ -226,8 +228,8 @@ Loại bỏ hoàn toàn kiến trúc multi-tenant/workspace trong toàn bộ h�
    - `workspace_compliance_rules` (luật tuân thủ chấm công)
    - `workspace_config_entries` (cấu hình động)
    - *Quyết định kỹ thuật:* Giữ nguyên tên bảng `workspace_files` / `workspace_compliance_rules` hoặc đổi tên thành `files`, `compliance_rules` (đổi tên sẽ yêu cầu sửa hàng trăm câu truy vấn raw SQL trong các repositories). Khuyến nghị: Giữ tên bảng ở Phase 1, chỉ drop cột `workspace_id`, để giảm thiểu diff không cần thiết.
-4. **Redis Cache Keys (`apiserver/internal/infra/redis/keys.go`):**
-   - Các key builder: `KeyCacheWorkspace(wsID)`, `KeyCacheShifts(wsID)`, `KeyCacheAuthPermissions(wsID, userID)`. Cần chuyển sang dạng đơn giản không cần `wsID` (ví dụ: `cache:shifts`, `cache:auth:permissions:%s`).
+4. **Historical cache-key migration (superseded):**
+   - The earlier workspace-key simplification is no longer an implementation task. Its adapter was removed by ADR-0006; do not recreate cache keys or a generic SQL key/value replacement.
 5. **Scripts CI/CD & Security Invariant:**
    - `scripts/security_audit.sh`: Check 1 hiện đang ép mọi query repo vào bảng `employees` phải có `workspace_id`. Cần cập nhật script này, nếu không CI sẽ đánh fail.
    - `scripts/run_migration.sh`: Đang hardcode 2 phase `system/` và `tenant/`.
@@ -275,7 +277,7 @@ Loại bỏ hoàn toàn kiến trúc multi-tenant/workspace trong toàn bộ h�
 - [x] **Task 2.2:** Removed `StandaloneWorkspaceID` and `StandaloneWorkspaceName`; added required `OrganizationName`.
 - [x] **Task 2.3:** Removed workspace claims from JWTs and workspace identity fields from authorization contexts. Repository/API workspace compatibility remains for Phase 3–4.
 - [x] **Task 2.4:** Bootstrap now generates or reads the single compatibility organization ID from the database; configuration no longer supplies it.
-- [x] **Task 2.5:** Redis cache keys no longer include workspace namespaces.
+- [x] **Task 2.5 (historical):** Cache keys had workspace namespaces removed. The entire retired adapter was subsequently removed by ADR-0006.
 - [x] **Task 2.6:** Updated standalone deployment environment examples and documentation to use `ORGANIZATION_NAME`.
 - **Verification:**
   - `./scripts/_go-gates.sh --unit-only --package './internal/db/pool/... ./internal/auth/... ./internal/config/... ./internal/standalone/... ./internal/infra/redis/... ./internal/infra/http/...'` passed.

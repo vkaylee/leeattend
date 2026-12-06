@@ -1,5 +1,7 @@
 # LeeAttend — Security Assessment
 
+> Historical audit; Redis-specific findings are superseded by [ADR-0006](../decisions/0006-postgres-runtime-state.md).
+
 ## Executive Summary
 
 LeeAttend implements a multi-tier security architecture with JWT authentication, role-based access control, and workspace-level data isolation. The following assessment covers authentication, authorization, data protection, and infrastructure security.

@@ -1,6 +1,8 @@
 # Standalone On-Prem Migration
 
-Status: Awaiting approval
+Status: Awaiting approval — historical proposal, not a current runtime inventory.
+
+The singleton-workspace/topology proposal below predates later single-organization decisions. Do not execute its old implementation checklist without reconciling current architecture. Runtime state now follows [ADR-0006](../decisions/0006-postgres-runtime-state.md); retained deployment/license/air-gap proposals are not newly approved by this documentation cleanup.
 
 ## Goal
 Ship LeeAttend as one-company, LAN/on-prem appliance: fresh install, no SaaS dependency or outbound cloud calls, offline Ed25519-signed license verification.
@@ -8,7 +10,7 @@ Ship LeeAttend as one-company, LAN/on-prem appliance: fresh install, no SaaS dep
 ## Chosen boundary
 - **Deployment standalone, not schema rewrite.** Retain one immutable internal `workspace_id` as organization root and preserve workspace-scoped tables/routes internally. This removes SaaS operation without rewriting every business query, API URL, RBAC rule, test, and generated type.
 - Bootstrap creates exactly one organization and initial administrator during first run. Disable workspace creation/list/switch, platform tenant administration, tenant DB registration, and public self-registration.
-- Appliance runs on a **Linux server container host**. Retain PostgreSQL, Redis, and MinIO as local services; they support existing authentication revocation/rate limiting, distributed jobs, and object storage. Remove dynamic per-workspace pool creation; bind all tenant repositories to one configured business database.
+- Appliance runs on a **Linux server container host**. Use PostgreSQL for business data, authentication revocation/rate limiting and durable jobs, with MinIO for object storage. Remove dynamic per-workspace pool creation; bind all tenant repositories to one configured business database.
 - Ship Dashboard as local SPA behind one HTTPS endpoint. Agents remain separate LAN processes/services and use local API URL plus per-agent credentials.
 - No telemetry, activation, update check, SaaS log pull, Supavisor, Cloudflare, or external S3. Network egress is denied in the production Compose profile.
 - License is a **perpetual** offline-verifiable Ed25519-signed document. It carries product, edition, customer name, issue date, and feature entitlements. Bundle only verification public key; never add hardware fingerprinting or expiry enforcement.
@@ -17,7 +19,7 @@ Ship LeeAttend as one-company, LAN/on-prem appliance: fresh install, no SaaS dep
 ## Evidence and constraints
 - Go runtime currently initializes system pools and dynamic tenant pools in `apiserver/main.go:42-103`; `internal/db/pool/manager.go:93-363` derives `tenant_<workspace UUID>` names and lazily opens pools.
 - API routes and UI are workspace-addressed: `apiserver/main.go:121-157, 179-403`; `webdashboard/src/components/common/workspace-guard.tsx:18-30`. Removing workspace from public contracts would be a system-wide breaking API change.
-- Current Compose runs `db_system`, `db_workspace`, two PgBouncer pairs, Redis, MinIO, API, Dashboard, and Agent: `docker-compose.yml:15-306`.
+- Historical Compose used separate system/workspace databases and extra delivery infrastructure. This is not the current service inventory; use the active Compose files and deployment guide.
 - Platform tenant administration is mounted at `apiserver/main.go:607-623`; this is SaaS-only surface.
 - Existing configuration still documents Supavisor and external attendance pull: `.env.example:31-45, 148-185`; production Compose configures `LOG_PULL_*` at `docker-compose.yml:219-227`.
 - Existing docs conflict with active Go runtime: `docs/operations/deployment-guide.md` still describes Rust/Python components; `apiserver/README.md:5` identifies Go as active implementation.
@@ -47,8 +49,8 @@ Ship LeeAttend as one-company, LAN/on-prem appliance: fresh install, no SaaS dep
 5. **Build offline license verification** — Add a small license module with canonical payload parsing, Ed25519 signature verification, schema/version checks, and entitlement evaluation. Load a read-only license file at startup; expose redacted license status locally to admins. Keep private signing key outside repository/build/distribution.
    **Verify:** valid signature enables entitled features; invalid/tampered/wrong-product license blocks protected use; server performs zero outbound requests during all cases.
 
-6. **Package hardened appliance** — Create standalone Compose/profile plus installer configuration for PostgreSQL, Redis, MinIO, API, Dashboard, TLS reverse proxy, named encrypted volumes, non-default local secrets, health checks, resource ceilings, firewall/egress policy, and per-agent LAN enrollment. Remove public MinIO console ports by default. Pin images by digest; retain SBOM and offline image bundle procedure.
-   **Verify:** install on clean isolated host succeeds without Internet after image bundle import; browser and an agent connect through HTTPS; containers have no public DB/Redis/MinIO exposure and cannot reach Internet.
+6. **Package hardened appliance** — Create standalone Compose/profile plus installer configuration for PostgreSQL, MinIO, API, Dashboard, TLS reverse proxy, named encrypted volumes, non-default local secrets, health checks, resource ceilings, firewall/egress policy, and per-agent LAN enrollment. Remove public MinIO console ports by default. Pin images by digest; retain SBOM and offline image bundle procedure.
+   **Verify:** install on clean isolated host succeeds without Internet after image bundle import; browser and an agent connect through HTTPS; containers have no public DB/MinIO exposure and cannot reach Internet.
 
 7. **Deliver local operations** — Add audited backup/restore, license replacement, certificate rotation, admin recovery, agent enrollment/revocation, upgrade, rollback, monitoring, and disaster-recovery runbooks. Backups include Postgres and MinIO, encrypted with a key distinct from application encryption keys; restore rehearsal is mandatory.
    **Verify:** restore into a blank appliance recreates a usable instance; agent resumes; representative employee, document, attendance, payroll, and audit data reconcile.

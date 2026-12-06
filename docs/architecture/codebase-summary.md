@@ -23,7 +23,7 @@ React 19, Vite, TypeScript, Tailwind CSS 4, and TanStack Query. The dashboard ma
 ### Supporting infrastructure
 
 - PostgreSQL unified database for all system and application tables.
-- Redis for rate limiting, queue coordination, and report Pub/Sub.
+- PostgreSQL for rate limiting and durable queue coordination.
 - MinIO for S3-compatible object storage.
 - Compose files for production, development, CI, and isolated test environments.
 

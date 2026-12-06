@@ -1,6 +1,8 @@
 # Employee Tenure Task 5 — Historical Consumers and Compatibility
 
-Status: in progress
+Status: Blocked — historical reconciliation aggregates unavailable.
+
+Runtime note (2026-12-06): this evidence log records successive observations from the earlier tenure implementation, not current runtime instructions. The former report worker is retired; reports now return synchronous XLSX per [ADR-0006](../decisions/0006-postgres-runtime-state.md). Its [worker evidence is archived](../archive/plans/employee-tenure-task5-worker.md). Recorded passes/failures below remain historical and do not close [current browser/live-import acceptance](redis-to-postgres.md#live-acceptance-matrix-2026-12-06).
 
 ## Rule IDs
 - `database-rules.md §3–4`
@@ -40,7 +42,7 @@ Status: in progress
 - Redis worker integration test now passes on disposable stack: `TestIntegrationReportWorkerConsumesRedisJobAndStoresResult`; `./scripts/_go-gates.sh --integration --package ./internal/repository --test-pattern ReportWorker` returned `ALL GATES PASSED` after bounded BLPOP shutdown fix.
 - Last safe rollback point remains before first tenure write, per `20261115030000_employee_tenures/down.sql`; after tenure writes, retain history and roll forward.
 - Disposable UI lifecycle execution was blocked by browser network policy: Playwright sessions could not navigate to `127.0.0.1:18082`, `localhost:18082`, or `host.docker.internal:18082` (`ERR_BLOCKED_BY_CLIENT`). No lifecycle mutation was executed.
-- Task 5 implementation is present: production Redis report worker, immutable export tenure snapshot, date-effective readers, and pagination beyond 3000 rows are covered by focused tests and disposable Redis/PostgreSQL evidence.
+- Historical Task 5 evidence covered the former queued report worker, immutable export tenure snapshot, date-effective readers and pagination beyond 3000 rows. Worker transport evidence is superseded; do not recreate that architecture.
 - Latest `leedevkit test all --json` passed `3120/3120` with no blocked or skipped phases. Signed-document immutability integration now passes through corrected disposable wrapper: `./scripts/_go-gates.sh --integration --package ./internal/repository --test-pattern SignedDocumentCannotBeDeletedOrVersioned` returned `ALL GATES PASSED`; `phased schema contract: PASS`.
 - Remaining Task 5 acceptance limit: production reconciliation aggregates are unavailable; XLSX-only contract is enforced at API validation, frontend request, worker output, archive/XML regression, and live disposable API→Redis→download proof layers. Disposable fixture counts remain employees=7, tenure_rows=5, pending=0, blocked=0, affected_accounts=5.
 - Development role seed now reconciles stale removed grants, including `employees:read` for `shift_manager`, `team_lead`, and `employee`; it also backfills HR lifecycle grants `departments:transfer` and `employees:rehire`. `scripts/tests/test_dev_account_seed.py` covers the contract. Disposable SQL verification inserted a stale shift-manager grant, reran seed, and observed `stale_grant_before=1`, `stale_grant_after=0`. Shared DB was not mutated.

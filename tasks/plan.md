@@ -1,5 +1,7 @@
 # Remove obsolete SaaS workspace surfaces
 
+> Historical workspace-cleanup scope. Redis preservation/transport descriptions below are superseded by [PostgreSQL runtime state](../docs/decisions/0006-postgres-runtime-state.md); they do not require Redis in the current runtime.
+
 ## Context
 
 LeeAttend now uses one implicit organization, not SaaS workspaces. Active schema/runtime already preserve `organization_settings` and valid employer/department/employment scopes. Cleanup must remove stale workspace/tenant selectors, docs, tooling, and contradictory contracts without deleting required async infrastructure.

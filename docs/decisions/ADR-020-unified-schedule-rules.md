@@ -1,5 +1,7 @@
 # ADR-020: Unified Versioned Schedule Rules & Official-Only Consumers
 
+> Redis heartbeat references in this historical ADR are superseded by [ADR-0006](0006-postgres-runtime-state.md).
+
 | Property | Value |
 |---|---|
 | Status | Accepted (2026-11-26; implementation in progress) |

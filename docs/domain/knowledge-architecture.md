@@ -5,11 +5,10 @@
 ```text
 [React/Vite dashboard] -- HTTP/WebSocket --> [Go apiserver]
                                       |-- SQL --> [PostgreSQL]
-                                      |-- queue/pubsub --> [Redis]
                                       |-- objects --> [MinIO]
 ```
 
-LeeAttend runs as Go `apiserver` plus React/Vite/TypeScript dashboard. PostgreSQL stores organization, attendance, payroll, and audit data. Redis handles rate limiting, queues, and report progress. MinIO stores uploaded files.
+LeeAttend runs as Go `apiserver` plus React/Vite/TypeScript dashboard. PostgreSQL stores organization, attendance, payroll, and audit data. PostgreSQL also handles authentication state, rate limiting, and durable job queues. MinIO stores uploaded files.
 
 ## API layers
 

@@ -6,17 +6,17 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 |---|---:|
 | `api` | 2 |
 | `architecture` | 3 |
-| `archive` | 6 |
+| `archive` | 8 |
 | `audit` | 4 |
 | `business` | 4 |
 | `component-local` | 3 |
-| `decisions` | 14 |
+| `decisions` | 15 |
 | `development` | 4 |
 | `docs-index/reference` | 8 |
 | `domain` | 2 |
 | `features` | 7 |
 | `operations` | 11 |
-| `plans` | 90 |
+| `plans` | 92 |
 | `root-entrypoint` | 5 |
 | `tooling-context` | 23 |
 
@@ -38,6 +38,8 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/archive/PHASE-1-DOCUMENTATION-SUMMARY.md`
 - `docs/archive/agents_handlers_old.txt`
 - `docs/archive/plans/department-payroll-reconciliation-report.md`
+- `docs/archive/plans/employee-tenure-task5-worker.md`
+- `docs/archive/plans/employee-tenures.md`
 - `docs/archive/plans/flatten-frontend-settings-routes.md`
 - `docs/archive/plans/normalize-standalone-organization-scope.md`
 - `docs/archive/plans/payroll-historical-rerun.md`
@@ -70,6 +72,7 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/decisions/0003-external-attendance-log-pull.md`
 - `docs/decisions/0004-remove-saas-tenant-platform-role-surfaces.md`
 - `docs/decisions/0005-single-organization-schema-cutover.md`
+- `docs/decisions/0006-postgres-runtime-state.md`
 - `docs/decisions/2026-08-09-responsive-breakpoint-lg.md`
 - `docs/decisions/2026-11-12-chi-router-and-route-modules.md`
 - `docs/decisions/2026-11-12-employment-relationship-and-contract-boundaries.md`
@@ -133,6 +136,8 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/ai_user-rbac-cutover.md`
 - `docs/plans/approval-inbox-menu.md`
 - `docs/plans/attendance-report-uiux-modernization.md`
+- `docs/plans/redis-docs-cleanup.md`
+- `docs/plans/redis-to-postgres.md`
 - `docs/plans/blocker-resolution-plan.md`
 - `docs/plans/chi-router-migration-plan.md`
 - `docs/plans/closure-ui-route-role-matrix.md`
@@ -149,7 +154,7 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/employee-search-normalization-plan.md`
 - `docs/plans/employee-tenure-task5.md`
 - `docs/plans/employee-tenures-route-role-matrix.md`
-- `docs/plans/employee-tenures.md`
+- `docs/plans/employee-tenures.md` — compatibility pointer to archived plan
 - `docs/plans/employees-uiux-solid-dry.md`
 - `docs/plans/ess-feature-flag-plan.md`
 - `docs/plans/feature-flag-management-ui.md`

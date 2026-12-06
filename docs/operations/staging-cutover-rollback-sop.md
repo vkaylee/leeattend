@@ -1,14 +1,14 @@
 # Staging Deployment, Health Checks & Rollback SOP
 
 **Document ID:** `SOP-DEPLOY-01`
-**Runtime:** Go API, React/Vite dashboard, PostgreSQL, Redis, MinIO
+**Runtime:** Go API, React/Vite dashboard, PostgreSQL, MinIO
 **Gateway:** Caddy reverse proxy
 **Last Updated:** 2026-11-05
 
 ## 1. Runtime topology
 
 ```text
-Internet → Caddy → Go API (:3000) → PostgreSQL / Redis / MinIO
+Internet → Caddy → Go API (:3000) → PostgreSQL / MinIO
                     └──────────────→ React/Vite dashboard
 ```
 
@@ -42,6 +42,10 @@ LeeAttend has one active API runtime: the Go `apiserver`. Retired implementation
 - No unapproved migration, authentication, authorization, PII, or data-integrity warnings exist.
 - Rollback owner, previous image, and recovery command are recorded before release.
 
+## PostgreSQL runtime-state cutover
+
+Before replacing a Redis-based release, quiesce old API/workers and reconcile outstanding work/reset/lockout state with the operator. Apply `apiserver/migrations/run-upgrades.sh` using the configured PostgreSQL connection; do not replay baseline phases on an existing database. Start one coordinated API/UI version; old JWTs require sign-in again. Preserve existing Redis and PostgreSQL volumes. After new PostgreSQL auth/job writes, prefer roll-forward; restoring old Redis code requires explicit state reconciliation first. See [ADR-0006](../decisions/0006-postgres-runtime-state.md).
+
 ## 4. Rollback
 
 Trigger rollback for sustained 5xx errors, readiness failure, unacceptable latency, dependency failure, or data-integrity alarms.
@@ -66,7 +70,7 @@ Run the repository drill suite against a disposable staging environment:
 |---|---|
 | API unavailable | Gateway returns a controlled failure; no partial write occurs. |
 | PostgreSQL unavailable | Readiness fails; writes fail safely; no corrupted transaction commits. |
-| Redis unavailable | Cache-dependent operations follow the documented fail-closed/degraded policy; no panic or deadlock. |
+| PostgreSQL unavailable | Authentication, rate limiting and queue operations fail closed; do not treat unavailable data as healthy. |
 | Request timeout | Context cancellation reaches downstream work and releases resources. |
 | Invalid token | Authentication rejects the request before service/repository access. |
 | Worker queue stall | Lease and retry policy prevents duplicate or lost work. |

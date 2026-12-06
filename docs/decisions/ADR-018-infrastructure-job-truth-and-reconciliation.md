@@ -1,5 +1,7 @@
 # ADR-018: Infrastructure Job Truth and Reconciliation
 
+> Redis transport decisions in this historical ADR are superseded by [ADR-0006](0006-postgres-runtime-state.md).
+
 - **Status:** Accepted
 - **Date:** 2026-08-10
 - **Author:** Lee + AI

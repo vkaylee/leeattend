@@ -9,7 +9,7 @@ Read this project context before changes. Harness instruction hierarchy, permiss
 <project_soul>
 **LeeAttend** is an Enterprise-Grade Premium Pro Max HRM & Attendance system.
 - **Architecture:** Go 1.26+ `net/http` API backend + React/Vite/TypeScript SPA frontend.
-- **Runtime:** PostgreSQL, Redis, and MinIO support the Go API and React dashboard.
+- **Runtime:** PostgreSQL and MinIO support the Go API and React dashboard.
 - **Security:** Total PII masking. Zero hardcoded secrets. Strict Hermetic containerized execution.
 - **Mindset:** Project Context is King. External skills serve the project, not the other way around. Leave the codebase cleaner than you found it (Boy Scout).
 </project_soul>

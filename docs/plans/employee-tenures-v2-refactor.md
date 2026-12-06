@@ -65,7 +65,7 @@ employees (Person)
   - Mở rộng `CreateEmployeeTenureRequest`: hỗ trợ `employee_number` tùy chọn (bỏ trống = kế thừa mã tenure gần nhất; nhập mới = validate & lock `emp_code` mới), `prior_service_credit_days`, `notes`, `expected_employee_code`, `expected_status`.
   - Bắt buộc `hire_type = 'rehire'`, chặn `deleted_at IS NOT NULL`, chặn `rehire_eligible = false` (trừ khi có cờ override tường minh nếu cần — mặc định chặn `409`), chặn tenure/relationship/segment mở hoặc overlap (`prev.end_date < start_date`), luôn khởi tạo `user_id = NULL`.
 - [x] **2.3 Atomic Terminate & Close Tenure:**
-  - Thêm `POST /api/v1/employees/{employee_id}/employments/{employment_id}/terminate` (`apiserver/internal/api/contracts_employments.go`, `repository/contracts_employments.go`): khóa `employees` row → kiểm tra locked payroll period → đóng `employments` & `employment_relationships` → nếu là relationship mở cuối cùng của tenure thì tự động đóng `employee_tenures` (`end_date`, `termination_reason`, `rehire_eligible`) + **revoke toàn bộ HRM sessions & Redis `user:revoked_at`** (fail-closed trước commit hoặc roll back nếu revocation lỗi).
+  - Thêm `POST /api/v1/employees/{employee_id}/employments/{employment_id}/terminate` (`apiserver/internal/api/contracts_employments.go`, `repository/contracts_employments.go`): khóa `employees` row → kiểm tra locked payroll period → đóng `employments` & `employment_relationships` → nếu là relationship mở cuối cùng của tenure thì tự động đóng `employee_tenures` (`end_date`, `termination_reason`, `rehire_eligible`) + **revoke toàn bộ HRM sessions và tăng `users.auth_version` trong cùng PostgreSQL transaction** (fail-closed trước commit hoặc roll back nếu revocation lỗi; [ADR-0006](../decisions/0006-postgres-runtime-state.md)).
   - Thêm `POST /api/v1/employees/{employee_id}/tenures/{tenure_id}/close`: đóng toàn bộ active relationships/segments của tenure + đóng tenure + revoke sessions atomically.
   - Chặn `PATCH /api/v1/employees/{employee_id}/employments/{employment_id}` không cho bypass đổi `status='terminated'` mà không qua flow terminate (trả `409`).
   - Cập nhật `TerminateEmploymentsTransactional` (`apiserver/internal/repository/employee_imports.go`) dùng chung logic đóng tenure khi relationship cuối kết thúc + revoke sessions.
@@ -99,7 +99,7 @@ employees (Person)
   - Bổ sung i18n keys đồng bộ cho `en`, `vi`, `zh`.
 
 ### Phase 5 — Verification, Docs & Definition of Done
-- [x] **5.1 Integration Tests (PostgreSQL + Redis):**
+- [x] **5.1 Integration Tests (PostgreSQL; runtime-state implementation subsequently replaced per ADR-0006):**
   - DB constraints: permanent cross-person code ban (kể cả sau khi Person A nghỉ việc), case/whitespace normalization (`" emp-01 "` vs `"EMP-01"`), temporal containment triggers (relationship ngoài tenure, segment ngoài relationship, thu hẹp tenure), multi-employer overlap trong 1 tenure.
   - Lifecycle: terminate 1/2 employer (tenure giữ mở) vs terminate employer cuối (tenure tự đóng + session bị revoke ngay); explicit close tenure; rehire giữ mã & rehire đổi mã (`hire_type = 'rehire'`, `prior_service_credit_days`); chặn rehire khi `rehire_eligible = false` hoặc `deleted_at IS NOT NULL`; future-dated hire/rehire (`planned`); concurrent double-rehire / locked payroll period rejection.
   - ESS & RBAC: unlink giữ nguyên `user_id` trên tenure đã đóng + revoke session; user mới link vào tenure 2 bị chặn direct-ID đọc payslip/attendance/leave/shift_swap/document của tenure 1.
@@ -111,5 +111,5 @@ employees (Person)
 - `database-rules.md §3–4`: transactional safety, PostgreSQL constraints, incremental + phased baseline parity.
 - `access-control.md §1–3`: tenure-scoped ESS authorization, fail-closed session revocation, RBAC scoped permissions.
 - `api-governance.md §1–2`: single canonical OpenAPI contract, UUID/date/code validation, `AppError`.
-- `testing-standards.md §1–2`: full unit + PostgreSQL/Redis integration + Playwright MCP 5-role × 4-viewport verification.
+- `testing-standards.md §1–2`: full unit + PostgreSQL integration + Playwright MCP 5-role × 4-viewport verification. The recorded tenure run predates the runtime-state cutover; current cutover evidence and blockers remain in [migration record](redis-to-postgres.md).
 - `data-governance.md`: PII masking in logs/audit, T3 classification for HR numbers/tenure metadata in `docs/operations/data-inventory.md`.

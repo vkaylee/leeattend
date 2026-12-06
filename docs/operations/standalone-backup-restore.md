@@ -1,6 +1,6 @@
 # Standalone Backup and Restore Runbook
 
-Scope: one LeeAttend Linux appliance with PostgreSQL, MinIO, Redis, API, and Dashboard.
+Scope: one LeeAttend Linux appliance with PostgreSQL, MinIO, API, and Dashboard.
 
 ## Backup
 
@@ -22,6 +22,8 @@ sha256sum backups/2026-11-03/* > backups/2026-11-03/SHA256SUMS
 
 The exact Compose project volume prefix can differ. Confirm it with `docker volume ls` before copying MinIO data. Encrypt the backup directory with the customer backup key; never reuse `JWT_SECRET`, `ENCRYPTION_KEYS_JSON`, or MinIO credentials.
 
+Also back up the `standalone_storage` volume, including encrypted pending/retry/dead-letter import replays under `/app/storage/imports`, from the same quiesced maintenance window as the database. Preserve matching `ENCRYPTION_KEYS_JSON` key versions through the approved secret-backup channel; do not write key material into backup logs or reuse it as the backup encryption key. A database-only restore cannot recover jobs whose replay files are missing. Completed replays may already have expired under the 24-hour retention policy.
+
 Daily encrypted backups are the minimum production schedule. Retain copies according to the customer retention policy and test one restore every release.
 
 ## Restore rehearsal
@@ -36,7 +38,7 @@ Daily encrypted backups are the minimum production schedule. Retain copies accor
      'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h pgbouncer -p 6432 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl'
    ```
 
-4. Restore object storage into the standalone MinIO volume. Preserve ownership and permissions.
+4. Restore object storage into the standalone MinIO volume and replay files into `standalone_storage`. Restore matching application encryption keys through the secret-management procedure. Preserve ownership and permissions; keep workers stopped until database and replay snapshots agree.
 5. Verify checksums before starting API and Dashboard.
 6. Start the complete stack and confirm:
    - API readiness and license verification.
@@ -49,7 +51,7 @@ Daily encrypted backups are the minimum production schedule. Retain copies accor
 
 ## Disaster recovery
 
-If the appliance is lost, do not reuse the old host secrets without incident review. Install the signed bundle on a clean host, restore the encrypted backup, install the same perpetual license, rotate database/Redis/MinIO/JWT secrets, rotate TLS certificates, and revoke all sessions before reopening LAN access.
+If the appliance is lost, do not reuse the old host secrets without incident review. Install the signed bundle on a clean host, restore the encrypted backup, install the same perpetual license, rotate database/MinIO/JWT secrets, rotate TLS certificates, and revoke all sessions before reopening LAN access.
 
 ## Rollback
 

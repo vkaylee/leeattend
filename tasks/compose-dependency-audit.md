@@ -1,5 +1,7 @@
 # Compose Dependency Audit
 
+> Historical gate evidence. Redis topology/dependency references below are superseded by [PostgreSQL runtime state](../docs/decisions/0006-postgres-runtime-state.md). Current Compose has no Redis service; prior timing/results are not verification of this cutover.
+
 ## Test impact matrix
 
 - Changed behavior: Compose files and wrappers now resolve repo paths, select declared profiles, validate production/CI manifests, and provide test Redis configuration.

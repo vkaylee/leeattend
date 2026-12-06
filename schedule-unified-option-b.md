@@ -2,6 +2,8 @@
 
 Status: Approved (2026-11-26)
 
+> Historical topology note: Redis references are superseded by [PostgreSQL runtime state](docs/decisions/0006-postgres-runtime-state.md). Schedule lifecycle semantics remain unchanged.
+
 ## Goal
 Thống nhất phân công lịch làm việc sang mô hình rule có version (`roster > rule cá nhân > rule nhóm/tổ chức`), củng cố worker/lifecycle chính thức, chuyển toàn bộ consumer sang `schedule_day_revisions` + `work_segments`, và loại bỏ `employee_shifts` trên fresh schema dev.
 

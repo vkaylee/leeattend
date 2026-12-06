@@ -61,7 +61,7 @@ The server listens on `http://127.0.0.1:3000` when started directly.
 - **API Contract**: `oapi-codegen` v2 (StrictServerInterface compile-time contract enforcement)
 - **Database Layer**: `pgx/v5` connection pool + `sqlc` compile-time typed SQL (Zero ORM)
 - **Precision Math**: `shopspring/decimal` (Zero floating-point in payroll/hours/money)
-- **Cache & Distributed State**: `redis/go-redis/v9`
+- **Shared Runtime State**: PostgreSQL auth versions, atomic rate/login buckets, outbox jobs and worker heartbeats; no Redis dependency
 - **Authentication**: `golang-jwt/jwt/v5` + `argon2id`
 ## 🧪 Testing
 

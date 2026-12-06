@@ -1,5 +1,7 @@
 # LeeAttend — Remediation Recommendations
 
+> Historical audit; Redis-specific findings are superseded by [ADR-0006](../decisions/0006-postgres-runtime-state.md).
+
 ## Priority Matrix
 
 | Priority | ID | Finding | Effort | Impact |

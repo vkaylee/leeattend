@@ -1,5 +1,9 @@
 # Employee Tenure Task 5 Worker Slice
 
+Status: Superseded (2026-12-06) by [PostgreSQL runtime state](../../decisions/0006-postgres-runtime-state.md).
+
+Historical evidence only. Reports now return synchronous XLSX responses; this retired worker slice is not an implementation or deployment instruction. Historical tenure-number and signed-document checks below do not verify the current transport or close current live-acceptance blockers.
+
 ## Rule IDs
 - `database-rules.md §3–4`
 - `migration-and-rollback.md §1–4`
@@ -9,14 +13,14 @@
 - `development-workflow.md §2–7`
 
 ## Scope
-Implement only contract-compatible AttendanceReport processing on existing Redis queue and report metadata/result keys. Preserve existing API response fields and report totals/grouping. Add immutable effective tenure/employee-number snapshot to queued export payload. No second queue architecture or unrelated cleanup.
+This slice implemented the former queued report export and immutable effective tenure/employee-number snapshots. Queue metadata/result keys, enqueue/status/download contracts and worker startup are retired; preserve this record only to interpret its historical test evidence.
 
 ## Test impact matrix
 - Changed behavior: queued report reaches terminal status and downloadable result; export captures effective tenure number at request time.
 - Existing behavior: enqueue/status/download contracts, report totals/grouping, historical date-effective report numbers remain unchanged.
 - Boundaries: XLSX-only output, empty report, multiple pages/batches, missing tenure mapping, current number changed after enqueue, malformed queue payload.
 - State: pending, processing, completed, failed, duplicate/retry, cancellation.
-- Failures: repository query, Redis read/write/publish, invalid payload, output generation, context cancellation; no partial terminal success.
+- Historical failures covered: repository query, retired transport read/write/publish, invalid payload, output generation and context cancellation; no partial terminal success.
 - Security: authenticated requester metadata retained; no raw PII logs; worker uses service-side data and does not bypass report authorization model.
 - Compatibility: additive payload fields only; legacy queue payload remains readable where safe.
 - Operations: bounded batch/page size, retry/lease semantics using existing queue contract, masked metrics.

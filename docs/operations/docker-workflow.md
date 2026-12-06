@@ -1,14 +1,14 @@
 # Podman Workflow and Multi-Environment Setup
 
-LeeAttend uses layered Compose files for development, testing, CI, and production. Runtime services are the Go `apiserver`, React `webdashboard`, PostgreSQL, PgBouncer, Redis, and MinIO. Every application and migration connection uses the single PgBouncer endpoint in transaction mode with prepared-statement tracking enabled; PostgreSQL healthchecks and PgBouncer's upstream connection are direct.
+LeeAttend uses layered Compose files for development, testing, CI, and production. Runtime services are the Go `apiserver`, React `webdashboard`, PostgreSQL, PgBouncer, and MinIO. Every application and migration connection uses the single PgBouncer endpoint in transaction mode with prepared-statement tracking enabled; PostgreSQL healthchecks and PgBouncer's upstream connection are direct.
 
 ## Compose layers
 
 | Layer | File | Purpose |
 |---|---|---|
-| Production | `docker-compose.yml` | API, dashboard, databases, Redis, MinIO, healthchecks |
+| Production | `docker-compose.yml` | API, dashboard, database, MinIO, healthchecks |
 | Development | `.compose/docker-compose.dev.yml` | Go API and Vite hot reload with local mounts |
-| Test | `.compose/docker-compose.test.yml` | Isolated databases, Redis, Go gates, Bun, Playwright |
+| Test | `.compose/docker-compose.test.yml` | Isolated database, Go gates, Bun, Playwright |
 | CI | `.compose/docker-compose.ci.yml` | CI-specific cache and resource settings |
 | AI browser | `.compose/docker-compose.dev.yml` profile `mcp` | Playwright MCP browser on the internal frontend network |
 
@@ -21,7 +21,7 @@ podman-compose -f docker-compose.yml ps
 podman-compose -f docker-compose.yml down
 ```
 
-The `apiserver` container runs the Go binary. `LOG_PULL_*` configuration is injected only into this service. The scheduler pulls external attendance pages; report WebSockets use Redis Pub/Sub.
+The `apiserver` container runs the Go binary. `LOG_PULL_*` configuration is injected only into this service. The scheduler pulls external attendance pages.
 
 ## Development
 
@@ -29,7 +29,7 @@ The `apiserver` container runs the Go binary. `LOG_PULL_*` configuration is inje
 podman-compose -f .compose/docker-compose.dev.yml up --build
 ```
 
-The development API skips standalone license verification; production retains mandatory offline license verification. Database and Redis volumes are isolated by the development configuration.
+The development API skips standalone license verification; production retains mandatory offline license verification. Database volumes are isolated by the development configuration.
 
 ## Playwright MCP without Caddy host port
 

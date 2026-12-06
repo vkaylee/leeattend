@@ -1,14 +1,12 @@
+# Deployment Guide
 
-LeeAttend runs as Go `apiserver`, React/Vite `webdashboard`, one PostgreSQL database, Redis, and MinIO.
+LeeAttend runs as Go `apiserver`, React/Vite `webdashboard`, one PostgreSQL database, and MinIO.
 
 ## API server
 
-Requirements: Go 1.26+, PostgreSQL 18+, Redis 7+, and an S3-compatible object store.
+Requirements: Go 1.26+, PostgreSQL 18+ and an S3-compatible object store.
 
-```bash
-cd apiserver
-go run .
-```
+Use the approved Compose deployment for runtime. Hermetic checks and maintenance commands use `leedevkit exec apiserver -- <command>`; do not run host dependency tools.
 
 The server listens on `APP_HOST` and `APP_PORT` (default `0.0.0.0:3000`). Production uses `docker-compose.yml` and `apiserver/Dockerfile`.
 
@@ -21,19 +19,17 @@ podman-compose -f docker-compose.yml ps
 podman-compose -f docker-compose.yml down
 ```
 
-- `apiserver`: Go REST API and report WebSockets.
+- `apiserver`: Go REST API, synchronous XLSX reports, PostgreSQL-backed import/schedule workers and monitor SSE.
 - `webdashboard`: React dashboard.
 - `db`: single PostgreSQL database for all application tables.
-- `redis`: rate limiting, queues, and report Pub/Sub.
 - `minio`: S3-compatible file storage.
-Report progress remains available through `/api/v1/ws/reports/{job_id}` and its compatibility aliases.
+Reports return their XLSX response synchronously. Import progress uses `/api/v1/employee-import-jobs/{job_id}` and returns committed results only on completion. See the [worker runbook](background-worker-runner.md) for encrypted replay recovery and retention.
 
 ## Dashboard
 
 ```bash
-cd webdashboard
-bun install
-bun run dev
+bash scripts/_npm.sh install
+bash scripts/_npm.sh run build
 ```
 
 Set `VITE_API_URL` to the apiserver URL only when deployment does not provide a reverse proxy. Build production assets with `bun run build`.
@@ -46,6 +42,7 @@ Run the Go apiserver binary under the selected Windows service manager. Apply th
 
 ## Verification
 
+```bash
 ./scripts/_compose-validate.sh
 leedevkit test api
 leedevkit test web

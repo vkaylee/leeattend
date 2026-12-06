@@ -4,7 +4,7 @@
 
 - Go 1.26+ `net/http` API in `apiserver/`
 - React/Vite/TypeScript SPA in `webdashboard/`
-- PostgreSQL, Redis, and MinIO
+- PostgreSQL and MinIO
 - No Rust runtime, Tauri desktop, or Rust migration archive
 
 ## Start here
