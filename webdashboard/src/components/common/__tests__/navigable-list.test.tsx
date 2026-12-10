@@ -130,6 +130,20 @@ describe("NavigableList", () => {
         expect(table?.className).toContain("min-w-[1100px]");
     });
 
+    it.each(["", "full"])("allows vertical page scrolling for unbounded lists (%s)", (maxHeightClass) => {
+        render(<NavigableList {...defaultProps} maxHeightClass={maxHeightClass} />);
+        const scrollContainer = screen.getByRole("table").parentElement;
+
+        expect(scrollContainer).toHaveClass(maxHeightClass === "full" ? "overflow-x-auto" : "overflow-auto", "overscroll-x-contain");
+        expect(scrollContainer).not.toHaveClass("overscroll-contain", "overscroll-y-contain");
+    });
+
+    it("keeps bounded lists independently scrollable", () => {
+        render(<NavigableList {...defaultProps} maxHeightClass="max-h-[60dvh]" />);
+
+        expect(screen.getByRole("table").parentElement).toHaveClass("overflow-auto", "overscroll-contain", "max-h-[60dvh]");
+    });
+
     // ── Search ─────────────────────────────────────────────────
 
     it("renders search box when onSearchChange is provided", () => {

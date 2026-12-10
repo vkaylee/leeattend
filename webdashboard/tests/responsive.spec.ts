@@ -1,3 +1,4 @@
+import { MOCK_EMPLOYEES } from "./mocks/mock-data";
 import { expect, test } from "./worker-orchestrator";
 
 test.describe("Responsive layout contracts", () => {
@@ -71,6 +72,39 @@ test.describe("Responsive layout contracts", () => {
       expect(box!.width).toBeGreaterThanOrEqual(44);
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
+  });
+
+  test("scrolls employee page vertically while hovering the desktop list", async ({ page }, testInfo) => {
+    test.skip(!isDesktop(testInfo), "Desktop table wheel scrolling contract.");
+
+    const employees = Array.from({ length: 40 }, (_, index) => ({
+      ...MOCK_EMPLOYEES[0],
+      id: `scroll-employee-${index}`,
+      employee_id_number: `SCROLL${index}`,
+      full_name: `Scroll Employee ${index}`,
+    }));
+    await page.route(/\/api\/(?:v1\/)?employees\/?(?:\?|$)/, async (route) => {
+      await route.fulfill({
+        json: {
+          data: employees,
+          pagination: { total_count: employees.length, page: 1, page_size: 50, totalpages: 1 },
+        },
+      });
+    });
+
+    await page.goto("/employees");
+    const firstRow = page.getByTestId("employees-row-0");
+    const viewport = page.getByTestId("main-content-viewport");
+    await expect(firstRow).toBeVisible();
+    await expect.poll(() => viewport.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
+    await viewport.evaluate((element) => { element.scrollTop = 0; });
+    await firstRow.hover();
+    const before = await viewport.evaluate((element) => element.scrollTop);
+    await page.mouse.wheel(0, 500);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(before + 100);
+
+    await page.mouse.wheel(0, -500);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(before);
   });
 
   test("keeps sidebar visible on desktop", async ({ page }, testInfo) => {

@@ -212,7 +212,7 @@ export function NavigableListTable<T>({
   const table = (
     <div className={cn("bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[2.5rem] shadow-sm", isFullPage ? "overflow-x-clip" : "overflow-hidden")}>
       <div
-        className={cn(isFullPage ? "overflow-x-auto overscroll-contain" : "overflow-auto overscroll-contain", maxHeightClass)}
+        className={cn(isFullPage ? "overflow-x-auto" : "overflow-auto", isFullPage || maxHeightClass === "" ? "overscroll-x-contain" : "overscroll-contain", maxHeightClass)}
         onClickCapture={handleHorizontalDragClick}
         ref={setHorizontalDragScrollRef}
       >
