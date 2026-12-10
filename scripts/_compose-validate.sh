@@ -19,8 +19,8 @@ if [[ ! -f "$VALIDATION_ENV_FILE" ]]; then
   printf 'Production Compose validation env file missing: %s\n' "$VALIDATION_ENV_FILE" >&2
   exit 1
 fi
-"${COMPOSE[@]}" --env-file "$VALIDATION_ENV_FILE" -f docker-compose.yml config >/dev/null
-"${COMPOSE[@]}" -f .compose/docker-compose.dev.yml config >/dev/null
+"${COMPOSE[@]}" --env-file "$VALIDATION_ENV_FILE" -f docker-compose.production.yml config >/dev/null
+bash "$ROOT/scripts/tests/test_dev_contract.sh"
 PROJECT_ROOT="$ROOT" "${COMPOSE[@]}" \
   --profile infra-db --profile int-go --profile web \
   -f .compose/docker-compose.test.yml config >/dev/null

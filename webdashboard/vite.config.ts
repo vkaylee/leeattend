@@ -126,7 +126,8 @@ export default defineConfig(async ({ mode }: ConfigEnv) => {
   const workerIndex = parseInt(process.env.VITE_BACKEND_PORT_FILE?.split('_').pop() ?? "0", 10);
   const isTest = !!process.env.VITE_WEB_PORT_FILE || mode === 'test' || !!process.env.PLAYWRIGHT_TEST || !!process.env.PW_TEST;
   const startPort = isTest ? (5173 + (workerIndex * 50)) : 5173;
-  const port = await findAvailablePort(startPort);
+  // Only isolated test workers discover ports; Caddy requires dev on 5173.
+  const port = isTest ? await findAvailablePort(startPort) : startPort;
 
   return {
     plugins: [
@@ -194,7 +195,8 @@ export default defineConfig(async ({ mode }: ConfigEnv) => {
       host: process.env.VITE_DEV_SERVER_HOST ?? "127.0.0.1",
       port,
       strictPort: true,
-      allowedHosts: ["leeattend.nport.link", "caddy"],
+      // Deployment hosts are supplied through Vite's native environment setting.
+      allowedHosts: ["caddy"],
       proxy: isTest ? {} : {
         // WebSocket proxy for report streaming (must be before /api)
         "/api/ws": {

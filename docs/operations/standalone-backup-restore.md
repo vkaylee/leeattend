@@ -1,6 +1,6 @@
 # Standalone Backup and Restore Runbook
 
-Scope: one LeeAttend Linux appliance with PostgreSQL, MinIO, API, and Dashboard.
+Scope: one LeeAttend Linux appliance with PostgreSQL, MinIO, API, and Dashboard. Use `docker-compose.production.yml` explicitly for production; the root `docker-compose.yml` is for development.
 
 ## Backup
 
@@ -9,7 +9,7 @@ Run during a maintenance window or from a consistent snapshot-capable host. Stor
 ```sh
 mkdir -p backups/2026-11-03
 
-docker compose -f docker-compose.yml exec -T db sh -c \
+docker compose -f docker-compose.production.yml exec -T db sh -c \
   'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h pgbouncer -p 6432 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --no-acl' \
   > backups/2026-11-03/leeattend.dump
 
@@ -34,7 +34,7 @@ Daily encrypted backups are the minimum production schedule. Retain copies accor
 
    ```sh
    cat backups/2026-11-03/leeattend.dump | \
-     docker compose -f docker-compose.yml exec -T db sh -c \
+     docker compose -f docker-compose.production.yml exec -T db sh -c \
      'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h pgbouncer -p 6432 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl'
    ```
 

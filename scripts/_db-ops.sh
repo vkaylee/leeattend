@@ -18,7 +18,7 @@ fi
 
 # --- Database backup/restore functions ---
 _COMPOSE_ENGINE="${DOCKER_COMPOSE_CMD:-podman-compose}"
-_DEV_COMPOSE_CMD="$_COMPOSE_ENGINE -p leeattend-dev -f $PROJECT_ROOT/docker-compose.yml -f $PROJECT_ROOT/.compose/docker-compose.dev.yml"
+_DEV_COMPOSE_CMD="$_COMPOSE_ENGINE -p leeattend-dev -f $PROJECT_ROOT/docker-compose.yml"
 
 db_backup() {
     local backup_dir="$SCRIPT_DIR/backups"

@@ -8,15 +8,15 @@ Requirements: Go 1.26+, PostgreSQL 18+ and an S3-compatible object store.
 
 Use the approved Compose deployment for runtime. Hermetic checks and maintenance commands use `leedevkit exec apiserver -- <command>`; do not run host dependency tools.
 
-The server listens on `APP_HOST` and `APP_PORT` (default `0.0.0.0:3000`). Production uses `docker-compose.yml` and `apiserver/Dockerfile`.
+The server listens on `APP_HOST` and `APP_PORT` (default `0.0.0.0:3000`). Production uses the standalone `docker-compose.production.yml` and `apiserver/Dockerfile`; the root `docker-compose.yml` is a separate standalone development configuration, not a production base or override.
 
 
-## Compose deployment
+## Production Compose deployment
 
 ```bash
-podman-compose -f docker-compose.yml up --build -d
-podman-compose -f docker-compose.yml ps
-podman-compose -f docker-compose.yml down
+podman-compose -f docker-compose.production.yml up --build -d
+podman-compose -f docker-compose.production.yml ps
+podman-compose -f docker-compose.production.yml down
 ```
 
 - `apiserver`: Go REST API, synchronous XLSX reports, PostgreSQL-backed import/schedule workers and monitor SSE.

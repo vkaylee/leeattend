@@ -25,7 +25,7 @@ React 19, Vite, TypeScript, Tailwind CSS 4, and TanStack Query. The dashboard ma
 - PostgreSQL unified database for all system and application tables.
 - PostgreSQL for rate limiting and durable queue coordination.
 - MinIO for S3-compatible object storage.
-- Compose files for production, development, CI, and isolated test environments.
+- Standalone Compose definitions for development, production, and isolated tests; CI adds a test override.
 
 ## Attendance-source flow
 
@@ -60,7 +60,8 @@ The Go target runs formatting, vet, static analysis, vulnerability checks, modul
 ├── apiserver/              # Go API, scheduler, repositories, services, migrations
 ├── webdashboard/           # React/Vite dashboard and Playwright tests
 ├── .compose/               # Compose test, CI, and Go gate definitions
-├── docker-compose.yml      # Production services
+├── docker-compose.yml      # Standalone development services
+├── docker-compose.production.yml # Standalone production services
 ├── scripts/                # Hermetic build, test, migration, and validation wrappers
 └── docs/                   # Architecture, API, deployment, and operational docs
 ```

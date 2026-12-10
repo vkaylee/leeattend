@@ -4,11 +4,13 @@ Single-company Linux appliance. No SaaS control plane, telemetry, activation cal
 
 ## Topology
 
-`docker-compose.yml` runs one PostgreSQL database, PgBouncer, MinIO, Go API, and local React Dashboard. PostgreSQL has no host port; every application and operator connection goes through PgBouncer. Its only host binding is loopback-only for local migration and maintenance tools. MinIO has no host ports. Frontend and API networks are internal; publish only a customer-managed TLS reverse proxy to the LAN.
+`docker-compose.production.yml` runs one PostgreSQL database, PgBouncer, MinIO, Go API, and local React Dashboard. PostgreSQL has no host port; every application and operator connection goes through PgBouncer. Its only host binding is loopback-only for local migration and maintenance tools. MinIO has no host ports. Frontend and API networks are internal; publish only a customer-managed TLS reverse proxy to the LAN.
 
 System and business tables share one PostgreSQL database. Fresh installation applies five phases under `apiserver/migrations/phases/`: `foundation`, `hr_core`, `attendance_schedule`, `payroll`, then `runtime_seeds`. This creates `organization_settings`, `roles`, `user_roles`, all runtime schema, and no workspace columns or tables.
 
 The architecture is one company, one database, and one schema. Organization scope is fixed during API bootstrap; it is never selected from URL, header, local storage, or client state. Repositories therefore carry no organization predicate.
+
+`docker-compose.production.yml` is standalone, not an override for the root `docker-compose.yml`. Always select the production file explicitly; the root file is for development.
 
 ## Prerequisites
 
@@ -42,17 +44,17 @@ Secrets MUST come from a protected secret store or root-readable file. Never com
 2. Start only PostgreSQL and PgBouncer, then apply five baseline phases and additive runtime upgrades over the PgBouncer endpoint before API bootstrap:
 
    ```sh
-   docker compose -f docker-compose.yml up -d db pgbouncer
+   docker compose -f docker-compose.production.yml up -d db pgbouncer
    for phase in foundation hr_core attendance_schedule payroll; do
-     docker compose -f docker-compose.yml exec -T db sh -c \
+     docker compose -f docker-compose.production.yml exec -T db sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=pgbouncer port=6432 user=$POSTGRES_USER dbname=$POSTGRES_DB sslmode=require" -v ON_ERROR_STOP=1 --single-transaction' \
        < "apiserver/migrations/phases/$phase/up.sql"
    done
-   docker compose -f docker-compose.yml exec -T db sh -c \
+   docker compose -f docker-compose.production.yml exec -T db sh -c \
      'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=pgbouncer port=6432 user=$POSTGRES_USER dbname=$POSTGRES_DB sslmode=require" -v ON_ERROR_STOP=1 --set=seed_effective_date="$(date -u +%F)" --single-transaction' \
      < apiserver/migrations/phases/runtime_seeds.up.sql
    for upgrade in 20261205_postgres_security 20261205_postgres_jobs; do
-     docker compose -f docker-compose.yml exec -T db sh -c \
+     docker compose -f docker-compose.production.yml exec -T db sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=pgbouncer port=6432 user=$POSTGRES_USER dbname=$POSTGRES_DB sslmode=require" -v ON_ERROR_STOP=1' \
        < "apiserver/migrations/upgrades/$upgrade.sql"
    done
@@ -64,7 +66,7 @@ Secrets MUST come from a protected secret store or root-readable file. Never com
 5. Apply the reviewed Compose file:
 
    ```sh
-   docker compose -f docker-compose.yml up -d
+   docker compose -f docker-compose.production.yml up -d
    ```
 
 6. Watch `apiserver` logs for successful license verification and bootstrap. Bootstrap creates exactly one organization and first administrator; a second organization fails closed.

@@ -27,11 +27,18 @@ leeattend/
 
 Use global `leedevkit` from PATH; CI pins reviewed **0.22.0**. Discover commands with `leedevkit --help`, `leedevkit targets`, and `leedevkit dev --help`.
 
-Global CLI supports `leedevkit dev up`, but its 0.22.0 root+dev merge is incompatible with this project's standalone dev file (wrong relative paths and inherited production mounts). Do not use its `dev up/restart/migrate` path for this checkout.
+Development uses root `docker-compose.yml` directly, matching LeeDevKit 0.22.0's single-file selection when `.compose/docker-compose.dev.yml` is absent. Production remains separate in `docker-compose.production.yml`; never merge production into development or supply production secrets to start dev.
 
-Project workaround: `bash scripts/dev-compose.sh config`, with `DEV_COMPOSE_PROJECT` set by the operator to the confirmed existing dev project name, ending in `-dev`. No default: choosing a new name can select different volumes/networks. Wrapper uses only standalone dev Compose, ignores automatic `.env` files (`--env-file /dev/null`) and `COMPOSE_PROFILES`; exported environment values still apply. `config` validates quietly without printing resolved secrets.
+```bash
+leedevkit dev ps
+leedevkit dev up
+leedevkit dev logs apiserver
+leedevkit dev restart apiserver
+```
 
-Supported wrapper commands: `config`, `ps`, `logs SERVICE` (no follow), `up`, `restart SERVICE`; no arbitrary flags, `down`, `clean`, `exec`, direct migration or restart of `db-migrate`. **Do not run `up` or `restart` without separate operator authorization. `up` can run dependency migrations/seeds and change dev data.** Only offline dispatch and real config parsing were verified; service readiness, migrations and volume reuse remain untested. See [`Compose audit`](tasks/compose-dependency-audit.md#ldk-d2--standalone-dev-wrapper).
+`leedevkit.toml` selects project `leeattend-dev` by namespace unless `LEEDEVKIT_DEV_PROJECT` or `COMPOSE_PROJECT_NAME` overrides it. Confirm the intended existing project before startup; changing project names selects different volumes/networks. Existing dev volume keys are preserved. Do not use a project-local dev wrapper.
+
+**Starting or restarting dev requires operator authorization: `up` can run migrations/seeds and change dev data.** Configuration checks do not prove runtime readiness or migration safety. Historical merge/wrapper evidence is superseded by [`LDK-D3`](tasks/compose-dependency-audit.md#ldk-d3--native-leedevkit-dev-layout).
 
 For hermetic non-test work, use the configured runner, for example:
 
@@ -53,7 +60,7 @@ Do not run workspace/cache writers through `exec` concurrently with tests. Test 
 
 ## Standalone On-Prem Deployment
 
-Use [`docker-compose.yml`](./docker-compose.yml) for the approved one-company Linux appliance deployment. Installation is documented in [`docs/operations/standalone-deployment.md`](docs/operations/standalone-deployment.md); encrypted backup and restore are documented in [`docs/operations/standalone-backup-restore.md`](docs/operations/standalone-backup-restore.md).
+Use [`docker-compose.production.yml`](./docker-compose.production.yml) explicitly with `-f docker-compose.production.yml` for the approved one-company Linux appliance deployment. Root `docker-compose.yml` is development-only. Installation is documented in [`docs/operations/standalone-deployment.md`](docs/operations/standalone-deployment.md); encrypted backup and restore are documented in [`docs/operations/standalone-backup-restore.md`](docs/operations/standalone-backup-restore.md).
 ## 🧪 Testing
 
 ### Prerequisites

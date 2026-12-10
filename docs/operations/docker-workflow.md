@@ -1,24 +1,24 @@
 # Podman Workflow and Multi-Environment Setup
 
-LeeAttend uses layered Compose files for development, testing, CI, and production. Runtime services are the Go `apiserver`, React `webdashboard`, PostgreSQL, PgBouncer, and MinIO. Every application and migration connection uses the single PgBouncer endpoint in transaction mode with prepared-statement tracking enabled; PostgreSQL healthchecks and PgBouncer's upstream connection are direct.
+LeeAttend uses separate standalone Compose definitions for development, testing, and production; none is layered on another. CI applies an override to the standalone test definition. Runtime services are the Go `apiserver`, React `webdashboard`, PostgreSQL, PgBouncer, and MinIO. Every application and migration connection uses the single PgBouncer endpoint in transaction mode with prepared-statement tracking enabled; PostgreSQL healthchecks and PgBouncer's upstream connection are direct.
 
-## Compose layers
+## Compose environments
 
-| Layer | File | Purpose |
+| Environment | File or command | Purpose |
 |---|---|---|
-| Production | `docker-compose.yml` | API, dashboard, database, MinIO, healthchecks |
-| Development | `.compose/docker-compose.dev.yml` | Go API and Vite hot reload with local mounts |
+| Production | `docker-compose.production.yml` | API, dashboard, database, MinIO, healthchecks |
+| Development | `docker-compose.yml` | Go API and Vite development services with local mounts |
 | Test | `.compose/docker-compose.test.yml` | Isolated database, Go gates, Bun, Playwright |
-| CI | `.compose/docker-compose.ci.yml` | CI-specific cache and resource settings |
-| AI browser | `.compose/docker-compose.dev.yml` profile `mcp` | Playwright MCP browser on the internal frontend network |
+| CI | `.compose/docker-compose.ci.yml` | Override for test cache and resource settings |
+| AI browser | `leedevkit mcp playwright` | Playwright MCP browser on the development frontend network |
 
 
 ## Production
 
 ```bash
-podman-compose -f docker-compose.yml up --build -d
-podman-compose -f docker-compose.yml ps
-podman-compose -f docker-compose.yml down
+podman-compose -f docker-compose.production.yml up --build -d
+podman-compose -f docker-compose.production.yml ps
+podman-compose -f docker-compose.production.yml down
 ```
 
 The `apiserver` container runs the Go binary. `LOG_PULL_*` configuration is injected only into this service. The scheduler pulls external attendance pages.
@@ -26,14 +26,20 @@ The `apiserver` container runs the Go binary. `LOG_PULL_*` configuration is inje
 ## Development
 
 ```bash
-podman-compose -f .compose/docker-compose.dev.yml up --build
+leedevkit dev up
+leedevkit dev ps
+leedevkit dev logs
 ```
+
+With global LeeDevKit 0.22.0 and no `.compose/docker-compose.dev.yml`, `leedevkit dev` selects only the root `docker-compose.yml`. This is a temporary compatibility layout: development and production Compose files are standalone and must not be combined.
 
 The development API skips standalone license verification; production retains mandatory offline license verification. Database volumes are isolated by the development configuration.
 
+Development Caddy publishes no host ports. It joins the pre-existing external `cloudflare_tunnel` network with DNS alias `leeattend`, allowing the tunnel origin to use `http://leeattend:80`. Vite receives the additional hostname through `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`, defaulted in dev Compose to `leeattend-dev.vlee.dev`; deployment domains are not hardcoded in `vite.config.ts`. Override it in the environment launching `leedevkit dev up`. Installed Vite 7.3.2 accepts one hostname in this variable (no scheme/port), unlike current upstream docs describing comma-separated hosts. Dev keeps port 5173 so config reloads do not break Caddy's upstream; test workers still discover available ports. Only Caddy joins this shared network; the API, database and other dev services do not. The tunnel network must exist before `leedevkit dev up`; Compose does not create or own it. This does not configure a Cloudflare public hostname or Access policy. Production topology is unchanged. Apply changed network membership through an authorized `leedevkit dev up`; `restart` alone does not reconcile Compose networks, and `up` can also run dev migrations/seeds.
+
 ## Playwright MCP without Caddy host port
 
-Playwright MCP runs via the global `leedevkit mcp playwright` subcommand, configured in `leedevkit.toml` under `[mcp.playwright]` and exposed as a single `playwright` server in `.mcp.json`. Its Chromium container attaches to `leedevkit-dev_dev_frontend` beside Caddy, so AI browser checks use `http://caddy/` without needing a published host port.
+Playwright MCP runs via the global `leedevkit mcp playwright` subcommand, not a Compose profile. It is configured in `leedevkit.toml` under `[mcp.playwright]` and exposed as a single `playwright` server in `.mcp.json`. Its Chromium container attaches to `leedevkit-dev_dev_frontend` beside Caddy, so AI browser checks use `http://caddy/` without needing a published host port.
 
 Build the shared image once (reused across all LeeDevKit repositories):
 
