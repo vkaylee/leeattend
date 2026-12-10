@@ -15,9 +15,9 @@ const RehireEmployeeModal = lazy(() => import("@/components/features/employees/r
 const OverlayFallback = () => null;
 
 interface EmployeeOverlaysProps {
+  activeEmploymentId?: string | null;
   activeModal: EmployeeModalState;
   closeModal: () => void;
-  activeEmploymentId?: string | null;
   departments: Department[] | undefined;
   onEmployeeRefresh?: () => void;
   selectedDeptId: string;

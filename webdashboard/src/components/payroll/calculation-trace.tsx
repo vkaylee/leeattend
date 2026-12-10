@@ -106,7 +106,7 @@ function CalculationRun({ run, translate }: CalculationRunProps & { translate: T
       ))}
       {run.input_snapshot != null ? <Typography variant="small">{translate("payroll.calculation_trace.input_snapshot")}</Typography> : null}
       {policySegments.length > 0 ? (
-        <div className="space-y-1" role="list" aria-label={translate("payroll.calculation_trace.policy_segments", "Policy segments")}>
+        <div aria-label={translate("payroll.calculation_trace.policy_segments", "Policy segments")} className="space-y-1" role="list">
           <Typography className="font-semibold" variant="small">{translate("payroll.calculation_trace.policy_segments", "Policy segments")}</Typography>
           {policySegments.map((segment, index) => (
             <Typography key={`${run.id}-policy-${index}`} variant="small">

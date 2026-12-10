@@ -27,38 +27,41 @@ vi.mock("@/hooks/use-datetime", () => ({
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-function makeShift(overrides: Partial<Shift> & {
-  intervals?: {
-    start_time?: string;
-    end_time?: string;
-    break_start?: string | null;
-    break_end?: string | null;
-    break_duration_minutes?: number;
-    break_punch_mode?: "none" | "required";
-    interval_name?: string;
-  };
+function makeShift(overrides: Omit<Partial<Shift>, "intervals"> & {
+  intervals?: Partial<Shift["intervals"][number]>[];
 } = {}): Shift {
   const id = overrides.id ?? `shift-${Math.random().toString(36).slice(2, 8)}`;
+  const intervals = overrides.intervals ?? [{
+    start_time: "08:00:00",
+    end_time: "17:00:00",
+    break_start: "12:00:00",
+    break_end: "13:00:00",
+    break_duration_minutes: 60,
+    break_punch_mode: "none",
+  }];
   return {
     id,
     name: overrides.name ?? "Morning Shift",
     report_symbol: overrides.report_symbol ?? null,
     is_active: overrides.is_active ?? true,
-    intervals: overrides.intervals ?? [{
+    intervals: intervals.map((interval, index) => ({
+      id: `${id}-interval-${index}`,
+      version_id: `${id}-version`,
+      sort_order: index,
+      start_day_offset: 0,
+      end_day_offset: interval.end_time && interval.start_time && interval.end_time < interval.start_time ? 1 : 0,
       start_time: "08:00:00",
       end_time: "17:00:00",
-      break_start: "12:00:00",
-      break_end: "13:00:00",
-      break_duration_minutes: 60,
+      break_duration_minutes: 0,
       break_punch_mode: "none",
-    }],
+      ...interval,
+    })),
     employer_id: overrides.employer_id ?? null,
     location_id: overrides.location_id ?? null,
-    workspace_id: overrides.workspace_id ?? "ws-1",
     created_at: overrides.created_at ?? "2025-01-01T00:00:00Z",
     updated_at: overrides.updated_at ?? "2025-01-01T00:00:00Z",
     parent_shift_id: overrides.parent_shift_id ?? null,
-  } as unknown as Shift;
+  };
 }
 
 const defaultShifts: Shift[] = [

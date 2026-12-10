@@ -10,9 +10,9 @@ export interface UseEmployeeSearchOptions {
   debouncedSearchTerm: string;
   departmentIds?: string[];
   emptyQueryBehavior?: 'prompt-to-type' | 'all';
+  enabled?: boolean;
   permission?: string;
   selectedIds: string[];
-  enabled?: boolean;
 }
 
 export function useEmployeeSearch({

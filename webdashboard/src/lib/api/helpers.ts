@@ -1,5 +1,4 @@
 import {
-  clearAuthSession,
   getFullUrl,
   handleSessionExpired,
   handleUnauthorized,

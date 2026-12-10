@@ -64,7 +64,6 @@ const mockEmployeeData: Employee = {
   id: "emp-1",
   full_name: "Alice Nguyen",
   employee_id_number: "EMP-001",
-  workspace_id: "ws-1",
   active_employment_id: "employment-1",
   department_name: "Engineering",
   job_title: "Senior Software Engineer",
@@ -90,16 +89,15 @@ describe("EmployeeDetailPage", () => {
 
     vi.mocked(api.fetchEmployee).mockResolvedValue(mockEmployeeData);
     vi.mocked(api.fetchDepartments).mockResolvedValue([
-      { id: "dept-1", name: "Engineering", workspace_id: "ws-1" },
+      { id: "dept-1", name: "Engineering", active_employee_count: 0, created_at: "2023-01-15", updated_at: "2023-01-15" },
     ]);
     vi.mocked(api.fetchEmployeeDepartmentHistory).mockResolvedValue([]);
     vi.mocked(api.fetchOrganizationMembers).mockResolvedValue([
       {
-        id: "mem-1",
         user_id: "usr-1",
         email: "alice@company.com",
-        role: "admin",
-        joined_at: "2023-01-15",
+        role_id: "admin",
+        extra_role_ids: [],
       },
     ]);
     vi.mocked(api.fetchEmployeeEmployments).mockResolvedValue([
@@ -107,7 +105,10 @@ describe("EmployeeDetailPage", () => {
         id: "employment-1",
         employee_id: "emp-1",
         status: "active",
-        effective_date: "2023-01-15",
+        start_date: "2023-01-15",
+        employer_id: "employer-1",
+        employment_type: "full_time",
+        custom_fields: [],
         created_at: "2023-01-15",
         updated_at: "2023-01-15",
       },

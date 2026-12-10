@@ -105,8 +105,8 @@ vi.mock("../../lib/api/shift-swaps", () => ({
 
 const mockEmployees: PaginatedResponse<Employee> = {
   data: [
-    { id: "emp-1", full_name: "Alice Johnson", employee_id_number: "EMP001", workspace_id: "ws-1", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] },
-    { id: "emp-2", full_name: "Bob Williams", employee_id_number: "EMP002", workspace_id: "ws-1", created_at: "2025-02-01T00:00:00Z", updated_at: "2025-02-01T00:00:00Z", tags: [] },
+    { id: "emp-1", full_name: "Alice Johnson", employee_id_number: "EMP001", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] },
+    { id: "emp-2", full_name: "Bob Williams", employee_id_number: "EMP002", created_at: "2025-02-01T00:00:00Z", updated_at: "2025-02-01T00:00:00Z", tags: [] },
   ] as Employee[],
   total: 2,
   page: 1,
@@ -126,7 +126,6 @@ const mockStats: shiftSwapsApi.SwapStats = {
 const mockSwaps: shiftSwapsApi.ShiftSwapRequest[] = [
   {
     id: "swap-1",
-    workspace_id: "ws-1",
     requester_id: "emp-1",
     target_id: "emp-2",
     swap_date: "2026-05-10",

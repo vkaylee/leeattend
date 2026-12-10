@@ -1,3 +1,4 @@
+import type { WorkPolicyVersionStatus } from "./payroll-overtime";
 import type {
   CreateWorkPolicyGroupRequest,
   CreateWorkPolicyVersionRequest,
@@ -11,7 +12,6 @@ import type {
   WorkPolicyValidationResponse,
   WorkPolicyVersion,
 } from "./payroll-work-policy-types";
-import type { WorkPolicyVersionStatus } from "./payroll-overtime";
 
 import { fetch } from "./client";
 import { fetchOvertimePolicies } from "./payroll-overtime";

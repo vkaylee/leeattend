@@ -151,7 +151,7 @@ describe("LeaveRequestsPage", () => {
     } as any);
     vi.mocked(api.fetchEmployees).mockResolvedValue({
       data: [
-        { id: "emp-1", full_name: "John Doe", employee_id_number: "EMP001", workspace_id: "ws-1", active_employment_id: "employment-1", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }
+        { id: "emp-1", full_name: "John Doe", employee_id_number: "EMP001", active_employment_id: "employment-1", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }
       ],
       total: 1,
       page: 1,
@@ -167,7 +167,7 @@ describe("LeaveRequestsPage", () => {
  
     vi.mocked(api.fetchLeavePolicies).mockResolvedValue([]);
     vi.mocked(api.fetchLeaveTypes).mockResolvedValue([
-      { id: "lt-vacation", code: "lt-vacation", name: "Vacation", is_paid: true, workspace_id: "ws-1", policy_config: {}, created_at: "2025-01-01T00:00:00Z" }
+      { id: "lt-vacation", code: "lt-vacation", name: "Vacation", is_paid: true, policy_config: {}, created_at: "2025-01-01T00:00:00Z" }
     ]);
   });
 

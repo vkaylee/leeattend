@@ -30,7 +30,6 @@ const mockEmployees: Employee[] = [
     job_title: "Software Engineer",
     tags: [],
     updated_at: "2025-01-01T00:00:00Z",
-    workspace_id: "ws-1",
   },
   {
     id: "emp-2",
@@ -43,7 +42,6 @@ const mockEmployees: Employee[] = [
     job_title: "HR Specialist",
     tags: [],
     updated_at: "2025-01-01T00:00:00Z",
-    workspace_id: "ws-1",
   },
 ];
 
@@ -153,6 +151,7 @@ describe("EmployeeRowActions", () => {
       <EmployeeRowActions
         employee={mockEmployees[0]}
         onOpenModal={onOpenModal}
+        onSelect={vi.fn()}
       />
     );
 

@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, fireEvent } from "@testing-library/react";
 import React from "react";
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-import type { WorkerMonitorStats } from "@/lib/api/types-monitoring";
+import type { MonitorJobsResponse, RecentJob, WorkerMonitorStats } from "@/lib/api/types-monitoring";
 
 import { useWorkerMonitor, useWorkerJobs } from "@/hooks/use-worker-monitor";
 
@@ -43,15 +43,6 @@ vi.mock("@/hooks/use-monitor-charts", () => ({
         { status: "failed", count: 1, color: "#ef4444" },
     ],
 }));
-interface UseWorkerJobsTestMock {
-    data?: { pages: { jobs: unknown[]; next_cursor: string | null }[] };
-    fetchNextPage: () => void;
-    hasNextPage: boolean;
-    isFetchingNextPage: boolean;
-    isLoading: boolean;
-    jobs: unknown[];
-}
-
 const testMetric = (unit = "jobs") => ({
     value: 0,
     unit,
@@ -66,7 +57,37 @@ const testMetric = (unit = "jobs") => ({
     unknown: null,
 });
 
+const testDependency = { observed_at: "2026-01-01T00:15:00.000Z", source: "test_fixture", status: "healthy" };
+
 const mockMonitorData = {
+    observed_at: "2026-01-01T00:15:00.000Z",
+    snapshot_age_seconds: 0,
+    quality: {
+        data_quality: "complete",
+        freshness: "fresh",
+        snapshot_sequence: "1",
+        unknown_fields: [],
+        durable_db: { status: "healthy" },
+        queue: { status: "healthy" },
+        worker_heartbeats: { status: "healthy" },
+    },
+    durable_jobs: { status: "available", events_truncated: false, jobs: [] },
+    dependencies: {
+        cpu: testDependency,
+        database_pool: testDependency,
+        disk: testDependency,
+        memory: testDependency,
+        outbox_sweeper: testDependency,
+        postgres: testDependency,
+        worker_process: testDependency,
+    },
+    thresholds: {
+        source: "test_fixture",
+        live_after_seconds: 30,
+        stale_after_seconds: 60,
+        queue_pressure: { critical_at: 100, high_at: 50, medium_at: 10, source: "test_fixture" },
+        worker_utilization: { critical_at_percent: 90, scale_down_below_percent: 20, warning_at_percent: 75, source: "test_fixture" },
+    },
     pending_tasks: 5,
     pending_high: 3,
     pending_low: 2,
@@ -187,6 +208,23 @@ const mockMonitorData = {
     ],
 };
 
+function workerJobsResult(jobs: RecentJob[]): ReturnType<typeof useWorkerJobs> {
+    const page: MonitorJobsResponse = {
+        jobs,
+        next_cursor: null,
+        durable_jobs: mockMonitorData.durable_jobs,
+        quality: mockMonitorData.quality,
+    };
+    const observer = new InfiniteQueryObserver<MonitorJobsResponse, Error>(new QueryClient(), {
+        queryKey: ["test-worker-jobs"],
+        queryFn: async () => page,
+        initialPageParam: null,
+        initialData: { pages: [page], pageParams: [null] },
+        getNextPageParam: () => undefined,
+    });
+    return observer.getCurrentResult();
+}
+
 vi.mock("@/hooks/use-worker-monitor", () => ({
     MONITOR_REFETCH_INTERVAL_S: 2,
     useWorkerMonitor: vi.fn(() => ({
@@ -198,14 +236,7 @@ vi.mock("@/hooks/use-worker-monitor", () => ({
         error: null,
         refetch: vi.fn(),
     })),
-    useWorkerJobs: vi.fn(() => ({
-        data: { pages: [{ jobs: mockMonitorData.recent_jobs, next_cursor: null }] },
-        jobs: mockMonitorData.recent_jobs,
-        hasNextPage: false,
-        fetchNextPage: vi.fn(),
-        isFetchingNextPage: false,
-        isLoading: false,
-    })),
+    useWorkerJobs: vi.fn(() => workerJobsResult(mockMonitorData.recent_jobs)),
     useMonitorAlerts: vi.fn(() => ({
         data: { data: [] },
         isLoading: false,
@@ -373,14 +404,7 @@ describe("WorkerMonitorPage", () => {
             error: null,
             refetch: vi.fn(),
         });
-        vi.mocked(useWorkerJobs).mockReturnValue({
-            data: { pages: [{ jobs: [], next_cursor: null }] },
-            jobs: [],
-            hasNextPage: false,
-            fetchNextPage: vi.fn(),
-            isFetchingNextPage: false,
-            isLoading: false,
-        } as any);
+        vi.mocked(useWorkerJobs).mockReturnValue(workerJobsResult([]));
 
         renderPage();
         expect(screen.getByText("monitor.no_workers")).toBeInTheDocument();
@@ -423,13 +447,13 @@ describe("WorkerMonitorPage", () => {
 
     // --- Partial / Undefined Reliability Resilience ---
     it("renders without crashing when reliability or task_type_reliability is undefined", async () => {
-        const partialData = {
+        const partialData: WorkerMonitorStats = {
             ...mockMonitorData,
             reliability: undefined,
             task_type_reliability: undefined,
         };
         vi.mocked(useWorkerMonitor).mockReturnValue({
-            stats: partialData as unknown as WorkerMonitorStats,
+            stats: partialData,
             workers: mockMonitorData.workers,
             recentJobs: mockMonitorData.recent_jobs,
             isLoading: false,
@@ -437,14 +461,7 @@ describe("WorkerMonitorPage", () => {
             error: null,
             refetch: vi.fn(),
         });
-        vi.mocked(useWorkerJobs).mockReturnValue({
-            data: { pages: [{ jobs: mockMonitorData.recent_jobs, next_cursor: null }] },
-            jobs: mockMonitorData.recent_jobs,
-            hasNextPage: false,
-            fetchNextPage: vi.fn(),
-            isFetchingNextPage: false,
-            isLoading: false,
-        } as unknown as UseWorkerJobsTestMock);
+        vi.mocked(useWorkerJobs).mockReturnValue(workerJobsResult(mockMonitorData.recent_jobs));
         renderPage();
         expect(screen.getByText("Queue health")).toBeInTheDocument();
         // Should not crash even without reliability section

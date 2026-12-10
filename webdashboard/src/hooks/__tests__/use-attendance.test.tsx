@@ -4,6 +4,8 @@ import React from "react";
 
 import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
 
+import type { AttendanceDailySummary } from "@/lib/api";
+
 import {
   useAttendanceSummaries,
   useAttendanceSummariesInfinite,
@@ -44,26 +46,18 @@ function createWrapper() {
   return Wrapper;
 }
 
-const MOCK_SUMMARY: {
-  date: string;
-  employee_id: string;
-  employee_name: string;
-  scheduled_seconds: number;
-  worked_seconds: number;
-  overtime_seconds: number;
-  late_seconds: number;
-  early_departure_seconds: number;
-  status: string;
-} = {
+const MOCK_SUMMARY: AttendanceDailySummary = {
+  id: "summary-1",
   date: "2026-08-01",
-  employee_id: "emp-1",
-  employee_name: "Alice",
-  scheduled_seconds: 28800,
-  worked_seconds: 31200,
-  overtime_seconds: 2400,
-  late_seconds: 0,
-  early_departure_seconds: 0,
-  status: "present",
+  employment_id: "employment-1",
+  actual_work_minutes: 520,
+  approved_ot_minutes: 0,
+  claimed_ot_minutes: 0,
+  system_detected_ot_minutes: 40,
+  is_holiday: false,
+  ot_status: "none",
+  created_at: "2026-08-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z",
 };
 
 // ── useAttendanceSummaries ───────────────────────────────────────────────────
@@ -89,7 +83,7 @@ describe("useAttendanceSummaries", () => {
       undefined,
     );
     expect(result.current.summaries).toHaveLength(1);
-    expect(result.current.summaries[0].employee_name).toBe("Alice");
+    expect(result.current.summaries[0]).toEqual(MOCK_SUMMARY);
   });
 
   it("passes employeeId through to the API when provided", async () => {
@@ -239,7 +233,7 @@ describe("useAttendanceSummariesInfinite", () => {
         limit: 20,
       })
       .mockResolvedValueOnce({
-        data: Array(20).fill({ ...MOCK_SUMMARY, employee_id: "emp-2" }),
+        data: Array(20).fill({ ...MOCK_SUMMARY, employment_id: "employment-2" }),
         total: 45,
         page: 2,
         limit: 20,
@@ -399,7 +393,7 @@ describe("useEnterPaperOt", () => {
   });
 
   it("returns the created attendance summary on success", async () => {
-    const returnSummary = { ...MOCK_SUMMARY, overtime_seconds: 5400 };
+    const returnSummary: AttendanceDailySummary = { ...MOCK_SUMMARY, claimed_ot_minutes: 90 };
     (api.enterPaperOt as Mock).mockResolvedValue(returnSummary);
 
     const { result } = renderHook(() => useEnterPaperOt(), { wrapper: createWrapper() });
@@ -571,7 +565,7 @@ describe("useClaimOt", () => {
     await waitFor(() => expect(result.current.isSubmitting).toBe(true));
 
     await act(async () => {
-      resolveClaim?.();
+      resolveClaim?.(undefined);
     });
     await waitFor(() => expect(result.current.isSubmitting).toBe(false));
   });

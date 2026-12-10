@@ -2,6 +2,8 @@ import { renderHook, act } from '@testing-library/react';
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import type { Organization } from '@/types/organization';
+
 import * as useOrganizationHook from '../use-organization';
 import { useTheme } from '../use-theme';
 
@@ -14,6 +16,24 @@ describe('useTheme', () => {
   const defaultColor = '#10b981';
   const workspaceColor = '#123456';
   const userColor = '#ff0000';
+  const organization: Organization = {
+    id: 'organization-theme-test',
+    name: 'Test organization',
+    created_at: '2026-01-01T00:00:00Z',
+    date_format: 'DD/MM/YYYY',
+    time_format: '24h',
+    timezone: 'UTC',
+    default_language: 'en',
+    default_holiday_ot_multiplier: '3',
+    holiday_overnight_strategy: 'start_date',
+    theme_primary_color: workspaceColor,
+  };
+  const queryState = {
+    organizationName: organization.name,
+    isLoading: false,
+    isError: false,
+    error: null,
+  };
 
   beforeEach(() => {
     // Clear localStorage
@@ -22,9 +42,9 @@ describe('useTheme', () => {
     vi.clearAllMocks();
     // Default organization mock
     vi.mocked(useOrganizationHook.useOrganization).mockReturnValue({
-      organization: undefined,
-      isLoading: false,
-      isError: false,
+      ...queryState,
+      organization: null,
+      organizationName: '',
     });
   });
 
@@ -40,10 +60,8 @@ describe('useTheme', () => {
 
   it('should return workspace theme when available and no user override', () => {
     vi.mocked(useOrganizationHook.useOrganization).mockReturnValue({
- 
-      organization: { theme_primary_color: workspaceColor } as unknown as never,
-      isLoading: false,
-      isError: false,
+      ...queryState,
+      organization,
     });
 
     const { result } = renderHook(() => useTheme());
@@ -55,10 +73,8 @@ describe('useTheme', () => {
     localStorage.setItem('user_theme_primary_color', userColor);
     
     vi.mocked(useOrganizationHook.useOrganization).mockReturnValue({
- 
-      organization: { theme_primary_color: workspaceColor } as unknown as never,
-      isLoading: false,
-      isError: false,
+      ...queryState,
+      organization,
     });
 
     const { result } = renderHook(() => useTheme());
@@ -82,10 +98,8 @@ describe('useTheme', () => {
     localStorage.setItem('user_theme_primary_color', userColor);
     
     vi.mocked(useOrganizationHook.useOrganization).mockReturnValue({
- 
-      organization: { theme_primary_color: workspaceColor } as unknown as never,
-      isLoading: false,
-      isError: false,
+      ...queryState,
+      organization,
     });
 
     const { result } = renderHook(() => useTheme());

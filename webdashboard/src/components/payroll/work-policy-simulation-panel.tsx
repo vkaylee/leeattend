@@ -2,9 +2,10 @@ import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { WorkPolicyBatchSimulationResponse } from "@/lib/api/payroll";
+
 import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";
-import type { WorkPolicyBatchSimulationResponse } from "@/lib/api/payroll";
 
 interface WorkPolicySimulationPanelProps {
   canSimulate: boolean;

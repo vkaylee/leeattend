@@ -41,7 +41,6 @@ const mockEmployees: Employee[] = [
     id: "emp-1",
     full_name: "John Doe",
     employee_id_number: "EMP001",
-    workspace_id: "ws-1",
     active_employment_id: "emp-1",
     created_at: "",
     updated_at: "",
@@ -51,7 +50,6 @@ const mockEmployees: Employee[] = [
     id: "emp-2",
     full_name: "Jane Smith",
     employee_id_number: "EMP002",
-    workspace_id: "ws-1",
     active_employment_id: "emp-2",
     created_at: "",
     updated_at: "",
@@ -62,7 +60,6 @@ const mockEmployees: Employee[] = [
 const mockPayslips: Payslip[] = [
   {
     id: "slip-1",
-    workspace_id: "ws-1",
     employment_id: "emp-1",
     period_start: "2026-01-01",
     period_end: "2026-01-31",

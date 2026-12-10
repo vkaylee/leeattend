@@ -8,9 +8,9 @@ import { Typography } from "@/components/ui/typography";
 import { LeaveType } from "@/lib/api/types";
 
 interface LeaveTypeConfig {
+  allow_negative_balance: boolean;
   approval_required: boolean;
   requires_document: boolean;
-  allow_negative_balance: boolean;
 }
 import { cn } from "@/lib/utils";
 

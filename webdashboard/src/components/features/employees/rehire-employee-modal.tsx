@@ -22,6 +22,10 @@ interface RehireEmployeeModalProps {
   onSuccess?: (tenure: EmployeeTenureCreated) => void;
 }
 
+function formText(entry: FormDataEntryValue | null): string {
+  return typeof entry === "string" ? entry.trim() : "";
+}
+
 export default function RehireEmployeeModal({
   isOpen,
   onClose,
@@ -60,8 +64,8 @@ export default function RehireEmployeeModal({
       return;
     }
     const formData = new FormData(e.currentTarget);
-    const employeeNumber = String(formData.get("employee_number") ?? "").trim();
-    const rawCredit = String(formData.get("prior_service_credit_days") ?? "").trim();
+    const employeeNumber = formText(formData.get("employee_number"));
+    const rawCredit = formText(formData.get("prior_service_credit_days"));
     const parsedCredit = rawCredit ? Number.parseInt(rawCredit, 10) : undefined;
     rehireMutation.mutate({
       start_date: formData.get("start_date") as string,

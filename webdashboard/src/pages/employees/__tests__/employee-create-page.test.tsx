@@ -5,6 +5,7 @@ import React from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createMockEmployee } from "@/__tests__/factories/test-factories";
 import { ToastProvider } from "@/components/ui/toast";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/api/errors";
@@ -98,9 +99,9 @@ describe("EmployeeCreatePage", () => {
 
   it("creates employee without sending user_id and blocks duplicate submit while pending", async () => {
     const user = userEvent.setup();
-    let resolveCreate: ((value: unknown) => void) | undefined;
+    let resolveCreate: ((value: Awaited<ReturnType<typeof api.createEmployee>>) => void) | undefined;
     vi.mocked(api.createEmployee).mockImplementation(
-      () => new Promise((resolve) => { resolveCreate = resolve; }) as ReturnType<typeof api.createEmployee>,
+      () => new Promise((resolve) => { resolveCreate = resolve; }),
     );
     renderPage();
 
@@ -118,7 +119,7 @@ describe("EmployeeCreatePage", () => {
     const [payload] = vi.mocked(api.createEmployee).mock.calls[0];
     expect(payload).not.toHaveProperty("user_id");
 
-    resolveCreate?.({ id: "employee-1" });
+    resolveCreate?.(createMockEmployee({ id: "employee-1" }));
     await waitFor(() => {
       expect(navigate).toHaveBeenCalledWith({ to: "/employees/$employeeId", params: { employeeId: "employee-1" } });
     });

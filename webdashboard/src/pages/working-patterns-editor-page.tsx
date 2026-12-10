@@ -8,6 +8,8 @@ import {
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { UpdateWorkingPatternRequest } from "@/lib/api/types";
+
 import Button from "@/components/ui/button";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -18,7 +20,6 @@ import { cn } from "@/lib/utils";
 import { WorkingPatternCalendarPreview } from "@/pages/attendance/components/working-pattern-calendar-preview";
 import { WorkingPatternDesignEditor } from "@/pages/attendance/components/working-pattern-design-editor";
 import { WorkingPatternSettingsSidebar } from "@/pages/attendance/components/working-pattern-settings-sidebar";
-import type { UpdateWorkingPatternRequest } from "@/lib/api/types";
 
 export default function WorkingPatternsEditorPage() {
   const { t } = useTranslation();

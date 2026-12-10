@@ -49,7 +49,7 @@ export function useFocusTrap(isOpen: boolean) {
       focusable[0].focus();
     } else {
       // jsdom reports zero-size layout boxes; focus first semantic control anyway.
-      (container.querySelector<HTMLElement>("[data-testid='sidebar-logo'], a[href], button, input, select, textarea, [tabindex]") as HTMLElement | null)?.focus();
+      container.querySelector<HTMLElement>("[data-testid='sidebar-logo'], a[href], button, input, select, textarea, [tabindex]")?.focus();
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {

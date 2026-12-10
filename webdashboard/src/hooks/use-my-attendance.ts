@@ -51,8 +51,8 @@ export interface UseMyClockReturn {
   isError: boolean;
   isLoading: boolean;
   isPunching: boolean;
-  submitAction: (action: AttendanceAction, note?: string) => Promise<AttendanceActionResponse>;
   refetch: () => Promise<unknown>;
+  submitAction: (action: AttendanceAction, note?: string) => Promise<AttendanceActionResponse>;
 }
 
 export interface UseMyClockOptions {

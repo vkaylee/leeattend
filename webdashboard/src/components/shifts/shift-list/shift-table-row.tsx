@@ -10,6 +10,7 @@ import { TableRow, TableCell } from "@/components/ui/table";
 import { isNightShift } from "../shift-utils";
 import { BreakDisplayDesktop } from "./break-display-desktop";
 import { ScopeBadges } from "./scope-badges";
+import { getFirstShiftInterval } from "./shift-interval-utils";
 import { ShiftTimeCell } from "./shift-time-cell";
 
 // ── ShiftRowActions ────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ interface ShiftTableRowProps {
 /** Individual table row for a shift in the desktop ShiftListTable. */
 export function ShiftTableRow({ shift, onEdit, onDelete, onViewHistory, formatTime }: ShiftTableRowProps) {
   const { t } = useTranslation();
-  const iv = shift.intervals?.[0];
+  const iv = getFirstShiftInterval(shift);
   const startTime = iv?.start_time ?? null;
   const endTime = iv?.end_time ?? null;
   return (

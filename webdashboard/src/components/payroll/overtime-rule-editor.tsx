@@ -2,9 +2,10 @@ import { CheckCircle2, Clock, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { OvertimeDayType, OvertimePolicyVersion, OvertimeRuleV2 } from "@/lib/api/payroll";
+
 import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";
-import type { OvertimeDayType, OvertimePolicyVersion, OvertimeRuleV2 } from "@/lib/api/payroll";
 
 import { useOvertimePolicyVersionMutations } from "./hooks/use-overtime-policies";
 

@@ -115,7 +115,6 @@ describe("Pagination Integration Tests", () => {
             id: "emp-1",
             full_name: "John Doe",
             employee_id_number: "EMP001",
-            workspace_id: "ws-1",
             created_at: "2025-01-01T00:00:00Z",
             updated_at: "2025-01-01T00:00:00Z",
             tags: [],
@@ -176,7 +175,6 @@ describe("Pagination Integration Tests", () => {
             id: "emp-1",
             full_name: "Alice",
             employee_id_number: "EMP001",
-            workspace_id: "ws-1",
             created_at: "2025-01-01T00:00:00Z",
             updated_at: "2025-01-01T00:00:00Z",
             tags: [],
@@ -185,7 +183,6 @@ describe("Pagination Integration Tests", () => {
             id: "emp-2",
             full_name: "Bob",
             employee_id_number: "EMP002",
-            workspace_id: "ws-1",
             created_at: "2025-01-02T00:00:00Z",
             updated_at: "2025-01-02T00:00:00Z",
             tags: [],
@@ -217,7 +214,6 @@ describe("Pagination Integration Tests", () => {
           id: `emp-${index}`,
           full_name: `Employee ${index}`,
           employee_id_number: `EMP${String(index).padStart(3, "0")}`,
-          workspace_id: "ws-1",
           created_at: "2025-01-01T00:00:00Z",
           updated_at: "2025-01-01T00:00:00Z",
           tags: [],
@@ -249,7 +245,6 @@ describe("Pagination Integration Tests", () => {
             id: "emp-1",
             full_name: "John Doe",
             employee_id_number: "EMP001",
-            workspace_id: "ws-1",
             created_at: "2025-01-01T00:00:00Z",
             updated_at: "2025-01-01T00:00:00Z",
             tags: [],
@@ -260,10 +255,7 @@ describe("Pagination Integration Tests", () => {
  
       vi.mocked(api.fetchEmployees).mockResolvedValue(mockEmployees);
  
-      vi.mocked(api.fetchOrganization).mockResolvedValue({
-        id: "ws-1",
-        name: "Test Workspace",
-      } as api.Workspace);
+      vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "ws-1", name: "Test Workspace", created_at: "2025-01-01T00:00:00Z", date_format: "DD/MM/YYYY", default_holiday_ot_multiplier: "1.5", default_language: "en", holiday_overnight_strategy: "split", theme_primary_color: "#000000", time_format: "24h", timezone: "UTC" });
  
       vi.mocked(api.fetchRawAttendanceLogs).mockResolvedValue(
         createPaginatedResponse([])
@@ -281,10 +273,7 @@ describe("Pagination Integration Tests", () => {
         createPaginatedResponse([], { total: 0 })
       );
  
-      vi.mocked(api.fetchOrganization).mockResolvedValue({
-        id: "ws-1",
-        name: "Test Workspace",
-      } as api.Workspace);
+      vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "ws-1", name: "Test Workspace", created_at: "2025-01-01T00:00:00Z", date_format: "DD/MM/YYYY", default_holiday_ot_multiplier: "1.5", default_language: "en", holiday_overnight_strategy: "split", theme_primary_color: "#000000", time_format: "24h", timezone: "UTC" });
  
       vi.mocked(api.fetchRawAttendanceLogs).mockResolvedValue(
         createPaginatedResponse([])
@@ -305,7 +294,6 @@ describe("Pagination Integration Tests", () => {
             id: "emp-1",
             full_name: "John Doe",
             employee_id_number: "EMP001",
-            workspace_id: "ws-1",
             created_at: "2025-01-01T00:00:00Z",
             updated_at: "2025-01-01T00:00:00Z",
             tags: [],
@@ -392,7 +380,6 @@ describe("Pagination Integration Tests", () => {
         id: `emp-${index}`,
         full_name: `Employee ${index}`,
         employee_id_number: `EMP${String(index).padStart(3, "0")}`,
-        workspace_id: "ws-1",
         created_at: "2025-01-01T00:00:00Z",
         updated_at: "2025-01-01T00:00:00Z",
         tags: [],

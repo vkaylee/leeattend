@@ -212,8 +212,8 @@ describe("BehalfAssignmentsTab", () => {
   ];
 
   const mockMembers = [
-    { email: "alice@example.com", full_name: "Alice Smith", role_id: "role-1", user_id: "user-1", workspace_id: "ws-1" },
-    { email: "bob@example.com", full_name: "Bob Jones", role_id: "role-1", user_id: "user-2", workspace_id: "ws-1" },
+    { email: "alice@example.com", full_name: "Alice Smith", role_id: "role-1", user_id: "user-1", extra_role_ids: [] },
+    { email: "bob@example.com", full_name: "Bob Jones", role_id: "role-1", user_id: "user-2", extra_role_ids: [] },
   ];
 
   const mockAssignments = [

@@ -127,7 +127,7 @@ describe("useOrganizationMutation", () => {
       () => useOrganizationMutation<undefined, string>({ mutationFn, keys: [["items"]] }),
       { wrapper: createWrapper() },
     );
-    await act(() => result.current.mutateAsync());
+    await act(() => result.current.mutateAsync(undefined));
     expect(mutationFn).toHaveBeenCalledWith(undefined, expect.any(Object));
   });
 });

@@ -2,10 +2,10 @@ import { Clock } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { ScheduleLifecycleCellState } from "@/components/shifts/roster/roster-utils";
+
 import { Typography } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
-
-import type { ScheduleLifecycleCellState } from "@/components/shifts/roster/roster-utils";
 
 export interface ShiftTimeWindow {
   breakEndHour?: number; // e.g. 13.0

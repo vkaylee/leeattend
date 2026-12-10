@@ -46,7 +46,6 @@ vi.mock("@/hooks/use-datetime", () => ({
 const mockAssignments: EmployeeAssignmentWithEmployee[] = [
   {
     id: "assign-1",
-    workspace_id: "ws-1",
     employment_id: "emp-rec-1",
     employee_id: "emp-1",
     employee_name: "Nguyen Van A",
@@ -64,7 +63,6 @@ const mockAssignments: EmployeeAssignmentWithEmployee[] = [
   },
   {
     id: "assign-2",
-    workspace_id: "ws-1",
     employment_id: "emp-rec-2",
     employee_id: "emp-2",
     employee_name: "Tran Thi B",

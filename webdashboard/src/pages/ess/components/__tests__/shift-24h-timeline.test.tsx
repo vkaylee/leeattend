@@ -57,9 +57,9 @@ describe("Shift24hTimeline Component", () => {
   });
 
   it("renders punch times in the configured timezone", () => {
-    render(<Shift24hTimeline timezone="Asia/Ho_Chi_Minh" actualPunches={[{
+    render(<Shift24hTimeline actualPunches={[{
       punchInTime: "2026-11-20T01:00:00Z", punchOutTime: "2026-11-20T02:00:00Z",
-    }]} />);
+    }]} timezone="Asia/Ho_Chi_Minh" />);
     expect(screen.getByTestId("punch-in-dot-0")).toHaveTextContent("08:00");
     expect(screen.getByTestId("punch-out-dot-0")).toHaveTextContent("09:00");
   });

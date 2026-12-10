@@ -2,9 +2,10 @@ import { ArrowRightLeft, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { WorkPolicyGroupSummary, WorkPolicyMembership } from "@/lib/api/payroll";
+
 import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";
-import type { WorkPolicyGroupSummary, WorkPolicyMembership } from "@/lib/api/payroll";
 
 interface RelationshipOption {
   id: string;

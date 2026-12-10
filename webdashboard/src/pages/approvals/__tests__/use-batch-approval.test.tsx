@@ -117,13 +117,13 @@ describe("useBatchApproval", () => {
       },
     ];
 
-    let batchRes;
+    const batchRes: { value?: Awaited<ReturnType<typeof result.current.batchApprove>> } = {};
     await act(async () => {
-      batchRes = await result.current.batchApprove(items);
+      batchRes.value = await result.current.batchApprove(items);
     });
 
-    expect(batchRes?.succeeded).toHaveLength(4);
-    expect(batchRes?.failed).toHaveLength(0);
+    expect(batchRes.value?.succeeded).toHaveLength(4);
+    expect(batchRes.value?.failed).toHaveLength(0);
 
     expect(api.approveLeaveRequest).toHaveBeenCalledWith("leave-1", {
       status: "approved",
@@ -164,12 +164,12 @@ describe("useBatchApproval", () => {
       },
     ];
 
-    let batchRes;
+    const batchRes: { value?: Awaited<ReturnType<typeof result.current.batchReject>> } = {};
     await act(async () => {
-      batchRes = await result.current.batchReject(items, "Lý do: Không đủ điều kiện");
+      batchRes.value = await result.current.batchReject(items, "Lý do: Không đủ điều kiện");
     });
 
-    expect(batchRes?.succeeded).toEqual(["leave-1"]);
+    expect(batchRes.value?.succeeded).toEqual(["leave-1"]);
     expect(api.approveLeaveRequest).toHaveBeenCalledWith("leave-1", {
       status: "rejected",
     });
@@ -208,14 +208,14 @@ describe("useBatchApproval", () => {
       },
     ];
 
-    let batchRes;
+    const batchRes: { value?: Awaited<ReturnType<typeof result.current.batchApprove>> } = {};
     await act(async () => {
-      batchRes = await result.current.batchApprove(items);
+      batchRes.value = await result.current.batchApprove(items);
     });
 
-    expect(batchRes?.succeeded).toEqual(["adj-ok"]);
-    expect(batchRes?.failed).toHaveLength(1);
-    expect(batchRes?.failed[0].id).toBe("leave-fail");
+    expect(batchRes.value?.succeeded).toEqual(["adj-ok"]);
+    expect(batchRes.value?.failed).toHaveLength(1);
+    expect(batchRes.value?.failed[0].id).toBe("leave-fail");
     expect(mockToastError).toHaveBeenCalled();
   });
 });

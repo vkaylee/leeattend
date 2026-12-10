@@ -1,10 +1,9 @@
 import { useMemo } from "react";
 
 import type { Employee, EmployeeSchedule } from "@/lib/api/types";
+import type { ScheduleCoverageFilter } from "@/pages/shifts/hooks/use-shift-form-state";
 
 import { orderSchedulesBySelection } from "@/components/shifts/roster/roster-utils";
-
-import type { ScheduleCoverageFilter } from "@/pages/shifts/hooks/use-shift-form-state";
 
 interface UseMonthlySchedulesProps {
   /** Active server-side coverage filter; when non-"all", do not fabricate missing rows. */

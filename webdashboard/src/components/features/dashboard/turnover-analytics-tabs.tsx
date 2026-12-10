@@ -14,13 +14,14 @@ import {
     YAxis,
 } from "recharts";
 
+import type { TurnoverAnalytics } from "@/hooks/use-dashboard";
+
 import { ChartTableTwin, type ChartTableColumn } from "@/components/features/dashboard/chart-table-twin";
 import {
     HR_CHART_TOOLTIP_STYLE as TOOLTIP_STYLE,
     type TranslateFn,
 } from "@/components/features/dashboard/dashboard-hr-shared";
 import { Typography } from "@/components/ui/typography";
-import type { TurnoverAnalytics } from "@/hooks/use-dashboard";
 import { colorByEntity } from "@/lib/stable-colors";
 
 export type TurnoverTabKey = "overview" | "tenure" | "source" | "department" | "reasons" | "breakdown";

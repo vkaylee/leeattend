@@ -27,8 +27,8 @@ describe("Shared control standards", () => {
       "FilterTrigger",
       "SearchInput",
     ]);
-    const files = fs.readdirSync(srcDir, { recursive: true })
-      .filter((entry): entry is string => /\\.(tsx?)$/.test(entry))
+    const files = fs.readdirSync(srcDir, { recursive: true, encoding: "utf8" })
+      .filter((entry): entry is string => typeof entry === "string" && /\\.(tsx?)$/.test(entry))
       .filter(entry => !entry.includes("/__tests__/") && !entry.endsWith(".test.tsx"));
 
     for (const relativeFile of files) {
@@ -58,7 +58,7 @@ describe("Shared control standards", () => {
             const name = opening.tagName.getText();
             if (controlNames.has(name)) {
               const hasSize = opening.attributes.properties.some(
-                property => ts.isJsxAttribute(property) && property.name.text === "size",
+                property => ts.isJsxAttribute(property) && ts.isIdentifier(property.name) && property.name.text === "size",
               );
               expect(
                 hasSize,

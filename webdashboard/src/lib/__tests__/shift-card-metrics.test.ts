@@ -130,7 +130,7 @@ describe("getShiftCardMetrics — single block", () => {
 describe("getShiftCardMetrics — cross midnight", () => {
   it("measures a 22:00–06:00 night shift as 8 hours", () => {
     const metrics = getShiftCardMetrics(
-      makeShift([makeInterval({ end_time: "06:00:00", is_night_shift: true, start_time: "22:00:00" })]),
+      makeShift([makeInterval({ end_time: "06:00:00", start_time: "22:00:00" })]),
     );
     expect(metrics.totalWorkMinutes).toBe(480);
     expect(metrics.crossesMidnight).toBe(true);

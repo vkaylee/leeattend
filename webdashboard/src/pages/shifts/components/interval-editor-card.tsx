@@ -25,7 +25,7 @@ export function IntervalEditorCard({
   const { t } = useTranslation();
 
   return (
-    <section className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl sm:rounded-[2.5rem] p-5 sm:p-10 shadow-sm space-y-6" aria-labelledby="shift-work-periods-title">
+    <section aria-labelledby="shift-work-periods-title" className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl sm:rounded-[2.5rem] p-5 sm:p-10 shadow-sm space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-50 dark:border-slate-800/80 pb-4">
         <div>
           <Typography

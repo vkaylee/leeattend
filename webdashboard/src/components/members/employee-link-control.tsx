@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import { EmployeeSearch } from "@/components/common/employee-search";
 import Button from "@/components/ui/button";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
-import { useMyPermissions } from "@/hooks/use-permissions";
 import { organizationKeys } from "@/hooks/use-organization-queries";
+import { useMyPermissions } from "@/hooks/use-permissions";
 import { linkMemberEmployee, unlinkMemberEmployee } from "@/lib/api";
 import { employeeKeys } from "@/lib/query-keys";
 

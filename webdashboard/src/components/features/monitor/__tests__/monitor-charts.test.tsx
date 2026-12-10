@@ -63,6 +63,7 @@ const renderWithProviders = (component: React.ReactElement) => {
 };
 
 const backendUtilizationThresholds = {
+    unavailable: false,
     thresholdsAvailable: true,
     scaleDownBelowPercent: 30,
     warningAtPercent: 50,
@@ -154,7 +155,7 @@ describe("WorkerUtilizationGauge", () => {
 describe("QueuePressureChart", () => {
     it("renders bars with correct total", () => {
         renderWithProviders(
-            <QueuePressureChart data={{ high: 10, low: 5, total: 15, pressureLevel: "medium" }} isLoading={false} />
+            <QueuePressureChart data={{ normal: 0, thresholdsAvailable: true, unavailable: false, high: 10, low: 5, total: 15, pressureLevel: "medium" }} isLoading={false} />
         );
         expect(screen.getByText("15")).toBeInTheDocument();
         expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
@@ -162,21 +163,21 @@ describe("QueuePressureChart", () => {
 
     it("shows loading state", () => {
         renderWithProviders(
-            <QueuePressureChart data={{ high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={true} />
+            <QueuePressureChart data={{ normal: 0, thresholdsAvailable: true, unavailable: false, high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={true} />
         );
         expect(screen.queryByTestId("bar-chart")).not.toBeInTheDocument();
     });
 
     it("shows empty state when queue is empty", () => {
         renderWithProviders(
-            <QueuePressureChart data={{ high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={false} />
+            <QueuePressureChart data={{ normal: 0, thresholdsAvailable: true, unavailable: false, high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={false} />
         );
         expect(screen.getByText("Queue clear")).toBeInTheDocument();
     });
 
     it("renders pressure level badge", () => {
         renderWithProviders(
-            <QueuePressureChart data={{ high: 20, low: 5, total: 25, pressureLevel: "critical" }} isLoading={false} />
+            <QueuePressureChart data={{ normal: 0, thresholdsAvailable: true, unavailable: false, high: 20, low: 5, total: 25, pressureLevel: "critical" }} isLoading={false} />
         );
         const badge = screen.getByTestId("pressure-badge");
         expect(badge).toBeInTheDocument();
@@ -185,7 +186,7 @@ describe("QueuePressureChart", () => {
 
     it("renders chart title", () => {
         renderWithProviders(
-            <QueuePressureChart data={{ high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={false} />
+            <QueuePressureChart data={{ normal: 0, thresholdsAvailable: true, unavailable: false, high: 0, low: 0, total: 0, pressureLevel: "low" }} isLoading={false} />
         );
         expect(screen.getByText("monitor.queue_pressure")).toBeInTheDocument();
     });

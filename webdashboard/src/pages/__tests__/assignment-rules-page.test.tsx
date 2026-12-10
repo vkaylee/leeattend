@@ -114,7 +114,6 @@ const mockDepartments = [
 const mockRules: api.AssignmentRule[] = [
   {
     id: "rule-1",
-    workspace_id: "ws-1",
     name: "Day Shift Engineers",
     pattern_id: "pat-1",
     priority: 1,
@@ -125,7 +124,6 @@ const mockRules: api.AssignmentRule[] = [
   },
   {
     id: "rule-2",
-    workspace_id: "ws-1",
     name: "Default Ops Schedule",
     pattern_id: "pat-2",
     priority: 2,

@@ -191,7 +191,7 @@ export default function MyClockPage() {
 
   if (isProfileError || isClockError) {
     return (
-      <div role="alert" className="py-24 text-center">
+      <div className="py-24 text-center" role="alert">
         <p>{t("ess.clock.load_error")}</p>
         <Button onClick={() => {
           if (isProfileError) void refetchProfile();
@@ -201,7 +201,7 @@ export default function MyClockPage() {
     );
   }
   if (!employee) return <EmptyState t={t} />;
-  if (!activeEmploymentId) return <div role="status" className="py-24 text-center">{t("ess.clock.no_employment")}</div>;
+  if (!activeEmploymentId) return <div className="py-24 text-center" role="status">{t("ess.clock.no_employment")}</div>;
 
   return (
     <PageContainer>
@@ -212,7 +212,7 @@ export default function MyClockPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8">
           {isLoadingSchedule ? <MyClockSkeleton /> : isScheduleError ? (
-            <div role="alert" className="py-12 text-center">
+            <div className="py-12 text-center" role="alert">
               <p>{t("ess.clock.schedule_load_error")}</p>
               <Button onClick={() => { void refetchSchedule(); }} variant="outline">{t("ess.clock.retry")}</Button>
             </div>

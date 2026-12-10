@@ -64,7 +64,7 @@ function sortOrderOf(interval: ShiftInterval): number {
 }
 
 /** Intervals of a shift in display order. Never returns null. */
-export function getShiftIntervals(shift: Shift): ShiftInterval[] {
+export function getShiftIntervals(shift: { intervals?: Shift["intervals"] | null }): ShiftInterval[] {
   const intervals = shift.intervals ?? [];
   return [...intervals].sort((a, b) => sortOrderOf(a) - sortOrderOf(b));
 }

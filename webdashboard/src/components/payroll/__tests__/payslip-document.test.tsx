@@ -41,7 +41,6 @@ vi.mock("@/hooks/use-datetime", () => ({
 
 const createMockEmployee = (overrides: Partial<Employee> = {}): Employee => ({
   id: "emp-1",
-  workspace_id: "ws-1",
   full_name: "Nguyen Van A",
   employee_id_number: "EMP001",
   created_at: "2024-01-01T00:00:00Z",
@@ -52,7 +51,6 @@ const createMockEmployee = (overrides: Partial<Employee> = {}): Employee => ({
 
 const createMockPayslip = (overrides: Partial<Payslip> = {}): Payslip => ({
   id: "slip-1",
-  workspace_id: "ws-1",
   employment_id: "emp-1",
   period_start: "2026-01-01",
   period_end: "2026-01-31",
@@ -91,7 +89,6 @@ const createMockPayslip = (overrides: Partial<Payslip> = {}): Payslip => ({
       },
       definition: {
         id: "def-1",
-        workspace_id: "ws-1",
         name: "Base Salary",
         code: "BS",
         created_at: "2024-01-01T00:00:00Z",
@@ -106,6 +103,7 @@ const createMockPayslip = (overrides: Partial<Payslip> = {}): Payslip => ({
 });
 
 const createMockOrganization = (overrides: Partial<Organization> = {}): Organization => ({
+  id: "org-1",
   name: "Tech Company Ltd",
   date_format: "DD/MM/YYYY",
   time_format: "HH:mm",
@@ -234,7 +232,6 @@ describe("PayslipDocument", () => {
           },
           definition: {
             id: "def-1",
-            workspace_id: "ws-1",
             name: "Base Salary",
             code: "BS",
             created_at: "2024-01-01T00:00:00Z",
@@ -253,7 +250,6 @@ describe("PayslipDocument", () => {
           },
           definition: {
             id: "def-2",
-            workspace_id: "ws-1",
             name: "Allowance",
             code: "AL",
             created_at: "2024-01-01T00:00:00Z",
@@ -306,7 +302,6 @@ describe("PayslipDocument", () => {
           },
           definition: {
             id: "def-1",
-            workspace_id: "ws-1",
             name: "Base Salary",
             code: "BS",
             created_at: "2024-01-01T00:00:00Z",

@@ -10,6 +10,11 @@ interface CustomFieldRendererProps {
   value: CustomFieldValueResponse;
 }
 
+function stringifyFieldValue(val: unknown): string {
+  if (typeof val === "object" && val !== null) return JSON.stringify(val);
+  return String(val);
+}
+
 function renderBoolean(val: unknown) {
   const boolVal = typeof val === "boolean" ? val : val === "true";
   return (
@@ -44,7 +49,7 @@ function renderLink(val: unknown, icon: React.ReactNode, href: string) {
       target="_blank"
     >
       {icon}
-      {String(val)}
+      {stringifyFieldValue(val)}
     </a>
   );
 }
@@ -79,7 +84,7 @@ function renderMultiselect(val: unknown) {
           className="inline-flex items-center px-2.5 py-1 bg-slate-100 dark:bg-slate-800 border border-slate-200/50 dark:border-slate-700/50 text-slate-700 dark:text-slate-300 text-xs font-bold uppercase rounded-lg tracking-tight"
           key={idx}
         >
-          {String(item)}
+          {stringifyFieldValue(item)}
         </span>
       ))}
     </div>
@@ -89,11 +94,12 @@ function renderMultiselect(val: unknown) {
 const FIELD_TYPE_RENDERERS: Record<string, (val: unknown) => React.ReactNode> = {
   boolean: renderBoolean,
   url: (val) => {
-    const href = String(val).startsWith("http") ? String(val) : `https://${val}`;
-    return renderLink(val, <Link2 className="w-3.5 h-3.5 shrink-0" />, href);
+    const text = stringifyFieldValue(val);
+    const href = text.startsWith("http") ? text : `https://${text}`;
+    return renderLink(text, <Link2 className="w-3.5 h-3.5 shrink-0" />, href);
   },
-  email: (val) => renderLink(val, <Mail className="w-3.5 h-3.5 shrink-0" />, `mailto:${val}`),
-  phone: (val) => renderLink(val, <Phone className="w-3.5 h-3.5 shrink-0" />, `tel:${val}`),
+  email: (val) => renderLink(val, <Mail className="w-3.5 h-3.5 shrink-0" />, `mailto:${stringifyFieldValue(val)}`),
+  phone: (val) => renderLink(val, <Phone className="w-3.5 h-3.5 shrink-0" />, `tel:${stringifyFieldValue(val)}`),
   multiselect: renderMultiselect,
   number: (val) => (
     <span className="text-slate-800 dark:text-slate-200 font-bold text-sm">
@@ -118,7 +124,7 @@ export const CustomFieldRenderer: React.FC<CustomFieldRendererProps> = ({
 
   return (
     <span className="text-slate-800 dark:text-slate-200 font-medium text-sm break-words whitespace-pre-wrap">
-      {String(val)}
+      {stringifyFieldValue(val)}
     </span>
   );
 };

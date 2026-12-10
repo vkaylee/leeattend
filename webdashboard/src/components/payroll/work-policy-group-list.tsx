@@ -1,10 +1,11 @@
 import { Copy, Layers, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import type { WorkPolicyGroupSummary } from "@/lib/api/payroll";
+
 import Button from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Typography } from "@/components/ui/typography";
-import type { WorkPolicyGroupSummary } from "@/lib/api/payroll";
 import { cn } from "@/lib/utils";
 
 interface WorkPolicyGroupListProps {

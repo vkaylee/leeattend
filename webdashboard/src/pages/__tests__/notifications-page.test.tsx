@@ -4,6 +4,8 @@ import React from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+import type { Notification } from "@/lib/api/types";
+
 import NotificationsPage from "../notifications-page";
 
 // ── Mock useNotifications ──────────────────────────────────────────────────
@@ -22,14 +24,14 @@ vi.mock("date-fns", async () => {
 });
 
 // ── Default notification data ──────────────────────────────────────────────
-const DEFAULT_NOTIFICATION = {
+const DEFAULT_NOTIFICATION: Notification = {
   id: "notif-1",
   title: "Leave Approved",
   content: "Your leave request for Jan 15 has been approved.",
   type: "leave_approved" as const,
   is_read: false,
   created_at: "2026-01-10T08:00:00Z",
-  updated_at: "2026-01-10T08:00:00Z",
+  user_id: "user-1",
 };
 
 const READ_NOTIFICATION = {
@@ -41,8 +43,10 @@ const READ_NOTIFICATION = {
   is_read: true,
 };
 
+const DEFAULT_NOTIFICATIONS: Notification[] = [DEFAULT_NOTIFICATION, READ_NOTIFICATION];
+
 const DEFAULT_RETURN = {
-  notifications: [DEFAULT_NOTIFICATION, READ_NOTIFICATION] as typeof DEFAULT_NOTIFICATION[],
+  notifications: DEFAULT_NOTIFICATIONS,
   isLoading: false,
   hasNextPage: false,
   fetchNextPage: vi.fn(),

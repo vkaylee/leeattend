@@ -125,18 +125,18 @@ export interface DailyAttendanceReport {
 export type OtStatus = "none" | "pending_employee" | "pending_manager" | "approved" | "rejected";
 
 export interface AttendanceDailySummary {
-  actual_work_minutes: number;
   actual_break_minutes?: number;
+  actual_work_minutes: number;
   approved_ot_minutes: number;
   break_exception_code?: string | null;
   break_ot_minutes?: number;
   break_provisional?: boolean;
-  deducted_break_minutes?: number;
   claim_entered_at?: string | null;
   claim_entered_by_user_id?: string | null;
   claimed_ot_minutes: number;
   created_at: string;
   date: string;
+  deducted_break_minutes?: number;
   early_ot_minutes?: number;
   employment_id: string;
   entered_via?: string | null;
@@ -146,11 +146,11 @@ export interface AttendanceDailySummary {
   is_weekend?: boolean;
   late_ot_minutes?: number;
   manager_note?: string | null;
+  net_paid_minutes?: number;
+  net_work_minutes?: number;
   ot_reason?: string | null;
   ot_status: string;
   paper_form_photo_url?: string | null;
-  net_paid_minutes?: number;
-  net_work_minutes?: number;
   scheduled_break_minutes?: number;
   standard_minutes?: number;
   system_detected_ot_minutes: number;

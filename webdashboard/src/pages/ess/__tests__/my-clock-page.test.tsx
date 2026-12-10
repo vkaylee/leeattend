@@ -133,7 +133,7 @@ describe("MyClockPage", () => {
   it("keeps attendance available while the schedule loads", () => {
     vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee() }));
     vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
-    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: unknown[] }) =>
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: readonly unknown[] }) =>
       (opts.queryKey?.[0] === "schedules" ? { isLoading: true } : { data: { timezone: "UTC" } }) as unknown as ReturnType<typeof reactQuery.useQuery>,
     );
     render(<MyClockPage />);
@@ -145,7 +145,7 @@ describe("MyClockPage", () => {
     const refetch = vi.fn().mockResolvedValue(undefined);
     vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee() }));
     vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
-    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: unknown[] }) =>
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: readonly unknown[] }) =>
       (opts.queryKey?.[0] === "schedules" ? { isError: true, refetch } : { data: { timezone: "UTC" } }) as unknown as ReturnType<typeof reactQuery.useQuery>,
     );
     render(<MyClockPage />);
@@ -268,7 +268,7 @@ describe("MyClockPage", () => {
       employee: createMockEmployee({ id: "emp-1", active_employment_id: "employment-123" }),
     }));
     vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn({ isLoading: false, entries: [] }));
-    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: unknown[] }) => {
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: readonly unknown[] }) => {
       if (Array.isArray(opts.queryKey) && opts.queryKey[0] === "schedules") {
         return {
           data: [{

@@ -4,8 +4,8 @@ import { useMemo } from "react";
 import { format } from "date-fns";
 
 import { useDepartments } from "@/hooks/use-departments";
-import { useMyPermissions } from "@/hooks/use-permissions";
 import { useAllEmployees } from "@/hooks/use-employees";
+import { useMyPermissions } from "@/hooks/use-permissions";
 import {
   fetchAssignmentHistory,
   fetchShifts,

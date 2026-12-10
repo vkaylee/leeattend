@@ -2,11 +2,12 @@ import { AlertCircle, Calculator, Plus, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { OvertimePolicyV2 } from "@/lib/api/payroll";
+
 import Button from "@/components/ui/button";
 import FormField from "@/components/ui/form-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Typography } from "@/components/ui/typography";
-import type { OvertimePolicyV2 } from "@/lib/api/payroll";
 
 import { useOvertimePolicies, useOvertimePolicy, useCreateOvertimePolicy } from "./hooks/use-overtime-policies";
 import OvertimeRuleEditor from "./overtime-rule-editor";

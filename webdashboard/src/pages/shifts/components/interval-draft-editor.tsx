@@ -9,7 +9,6 @@ import {
   intervalAbsoluteMinutes,
   type IntervalDraft,
 } from "../hooks/use-shift-editor";
-
 import BreakConfigSection from "./break-config-section";
 
 interface IntervalDraftEditorProps {

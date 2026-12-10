@@ -103,9 +103,6 @@ export async function fetchMyAttendance(
 export type AttendanceAction = "work_in" | "work_out" | "break_start" | "break_end";
 
 export interface AttendanceActionResponse {
-  state: "off" | "working" | "on_break" | "completed" | "exception";
-  next_allowed_actions: AttendanceAction[];
-  entry?: TimeEntry;
   break?: {
     id: string;
     time_entry_id: string;
@@ -114,8 +111,11 @@ export interface AttendanceActionResponse {
     source: string;
     close_reason?: string | null;
   };
-  exception_code?: string | null;
   deduplicated: boolean;
+  entry?: TimeEntry;
+  exception_code?: string | null;
+  next_allowed_actions: AttendanceAction[];
+  state: "off" | "working" | "on_break" | "completed" | "exception";
 }
 
 export async function fetchMyTimeEntries(

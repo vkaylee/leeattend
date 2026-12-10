@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { FilterPanel } from "@/components/ui/filter-panel";
 import { FilterTrigger } from "@/components/ui/filter-trigger";
+
 import type { Employee, Department } from "../../../lib/api/types";
 
 interface EmployeeNameCellProps {

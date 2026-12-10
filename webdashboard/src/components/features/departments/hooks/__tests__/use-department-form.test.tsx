@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import React from "react";
 
+import { createInstance } from "i18next";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import type { Department } from "@/lib/api";
@@ -43,16 +44,16 @@ function createWrapper() {
   return Wrapper;
 }
 
-function mockT(key: string, defaultValue?: string): string {
-  return defaultValue ?? key;
-}
+const i18n = createInstance();
+void i18n.init({ lng: "en", resources: {}, initAsync: false });
+const mockT = i18n.t;
 
 const MOCK_DEPARTMENT: Department = {
   id: "dept-1",
   name: "Engineering",
   description: "Engineering department",
   manager_id: "emp-1",
-  workspace_id: "ws-test-123",
+  active_employee_count: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };

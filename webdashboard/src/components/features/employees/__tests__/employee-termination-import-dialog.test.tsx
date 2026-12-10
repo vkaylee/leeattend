@@ -61,10 +61,12 @@ vi.mock("file-saver", () => ({ saveAs: vi.fn() }));
 // ---------------------------------------------------------------------------
 
 const defaultPreview = {
+  can_commit: true,
   valid_rows: [
     {
       row_number: 1,
       employee_code: "EMP001",
+      employee_id: "emp-1",
       full_name: "Alice",
       employment_id: "e-1",
       start_date: "2022-01-01",
@@ -72,10 +74,10 @@ const defaultPreview = {
       termination_reason: "resignation",
       termination_notes: "",
       prorated_leaves: [],
+      warnings: [],
     },
   ],
   invalid_rows: [],
-  prorated_leave_configs: [],
 };
 
 function renderDialog(overrides = {}) {
@@ -204,9 +206,7 @@ describe("EmployeeTerminationImportDialog", () => {
     it("calls confirmTerminationImport and shows success on immediate completion", async () => {
       vi.mocked(employeesApi.uploadTerminationImportPreview).mockResolvedValueOnce(defaultPreview);
       vi.mocked(employeesApi.confirmTerminationImport).mockResolvedValueOnce({
-        job_id: null,
         success_count: 1,
-        errors: [],
       });
 
       renderDialog();

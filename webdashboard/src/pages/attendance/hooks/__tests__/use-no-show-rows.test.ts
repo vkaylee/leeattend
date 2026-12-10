@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { DailyAttendanceReport, PaginatedResponse } from "@/lib/api";
+import type { NoShowReportRow, PaginatedResponse } from "@/lib/api";
 
 import { getNextNoShowPageParam } from "../../components/hooks/use-unrecorded-shifts-data";
 import { computeNoShowRows } from "../use-no-show-rows";
@@ -12,8 +12,22 @@ function localTodayIso(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function absentRow(date: string): DailyAttendanceReport {
+function absentRow(date: string): NoShowReportRow {
   return {
+    recording_issue: "missing_punch_in",
+    actual_punch_in: null,
+    actual_punch_out: null,
+    break_duration_minutes: null,
+    break_start: null,
+    break_end: null,
+    computed_ot_hours: 0,
+    computed_std_hours: 0,
+    is_break_auto_deduct: null,
+    is_holiday: false,
+    ot_work_units: 0,
+    std_work_units: 0,
+    unit_coefficient_hours: 8,
+    unit_type: "DAY",
     date,
     employee_id: "employee-1",
     employment_id: "employment-1",
@@ -23,10 +37,10 @@ function absentRow(date: string): DailyAttendanceReport {
     grace_period_minutes: 15,
     status: "absent",
     timezone: "UTC",
-  } as DailyAttendanceReport;
+  };
 }
 
-function page(total: number, limit = 30): PaginatedResponse<DailyAttendanceReport> {
+function page(total: number, limit = 30): PaginatedResponse<NoShowReportRow> {
   return { data: [], limit, page: 1, total };
 }
 

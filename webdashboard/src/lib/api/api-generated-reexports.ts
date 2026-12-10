@@ -56,9 +56,9 @@ export type EmployeeDepartmentHistory = components["schemas"]["EmployeeDepartmen
 export type ShiftRoster = components["schemas"]["ShiftRoster"];
 export type AttendanceImportJob = components["schemas"]["AttendanceImportJob"];
 export interface LeaveTypeConfig {
+  allow_negative_balance?: boolean;
   approval_required?: boolean;
   requires_document?: boolean;
-  allow_negative_balance?: boolean;
 }
 export type LeaveType = components["schemas"]["LeaveType"];
 export type AssignmentHistory = components["schemas"]["AssignmentHistory"];

@@ -5,6 +5,8 @@ import React from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+import type { OrganizationRole } from "@/types/organization";
+
 import * as api from "../../lib/api";
 import RoleManagementModal from "../features/settings/role-management-modal";
 import { ToastProvider } from "../ui/toast";
@@ -17,7 +19,7 @@ const ADMIN_ROLE_ID = "a0000000-0000-0000-0000-000000000002";
 const EMPLOYEE_ROLE_ID = "a0000000-0000-0000-0000-000000000006";
 const TEAM_LEAD_ROLE_ID = "a0000000-0000-0000-0000-000000000005";
 
-const mockWorkspaceRoles = [
+const mockWorkspaceRoles: OrganizationRole[] = [
   { id: OWNER_ROLE_ID, name: "owner", description: "Full access", color: "rose", is_system: true, scope_type: "global", created_at: "", updated_at: "" },
   { id: ADMIN_ROLE_ID, name: "admin", description: "Admin access", color: "rose", is_system: true, scope_type: "global", created_at: "", updated_at: "" },
   { id: TEAM_LEAD_ROLE_ID, name: "team_lead", description: "Team management", color: "blue", is_system: true, scope_type: "scoped", created_at: "", updated_at: "" },
@@ -145,7 +147,7 @@ describe("RoleManagementModal", () => {
  
     vi.mocked(api.fetchMemberRoles).mockResolvedValue({
       primary: EMPLOYEE_ROLE_ID,
-      extra: [{ id: "extra-role-1", role_id: ADMIN_ROLE_ID, workspace_id: "test-ws-id", user_id: "user-1", assigned_at: "2026-01-01T00:00:00Z", expires_at: "2027-01-01T00:00:00Z" }]
+      extra: [{ id: "extra-role-1", role_id: ADMIN_ROLE_ID, user_id: "user-1", assigned_at: "2026-01-01T00:00:00Z", expires_at: "2027-01-01T00:00:00Z" }]
     });
  
     vi.mocked(api.revokeExtraRole).mockResolvedValue({} as never);
@@ -174,7 +176,7 @@ describe("RoleManagementModal", () => {
  
     vi.mocked(api.fetchMemberRoles).mockResolvedValue({
       primary: EMPLOYEE_ROLE_ID,
-      extra: [{ id: "extra-1", role_id: ADMIN_ROLE_ID, workspace_id: "test-ws-id", user_id: "user-1", assigned_at: "", expires_at: "2027-01-01T00:00:00Z" }]
+      extra: [{ id: "extra-1", role_id: ADMIN_ROLE_ID, user_id: "user-1", assigned_at: "", expires_at: "2027-01-01T00:00:00Z" }]
     });
 
     renderWithProviders(<RoleManagementModal isOpen={true} onClose={() => { /* empty */ }} userId="user-1" />);

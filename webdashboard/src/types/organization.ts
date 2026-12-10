@@ -15,8 +15,8 @@ export interface Organization {
 
 export interface OrganizationMember {
   avatar_url?: string | null;
-  employee_id?: string | null;
   email: string;
+  employee_id?: string | null;
   extra_role_ids: string[];
   full_name?: string | null;
   role_id: string;

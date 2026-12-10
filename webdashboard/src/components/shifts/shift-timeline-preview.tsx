@@ -2,6 +2,7 @@ import { Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { Shift } from "@/lib/api";
+
 import { getShiftCardMetrics, type ShiftInterval } from "@/lib/shift-card-metrics";
 
 import type { ShiftTimelinePreviewProps } from "./shift-timeline-preview/types";

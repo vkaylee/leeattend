@@ -38,8 +38,8 @@ vi.mock("../../lib/api", () => ({
 
 // ─── Helpers ───────────────────────────────────────────────────
 
-const SYSTEM_ROLE = { id: "role-sys", name: "admin", is_system: true };
-const CUSTOM_ROLE = { id: "role-custom", name: "hr_specialist", is_system: false };
+const SYSTEM_ROLE = { id: "role-sys", name: "admin", is_system: true, color: "blue", scope_type: "global" as const, created_at: "", updated_at: "" };
+const CUSTOM_ROLE = { id: "role-custom", name: "hr_specialist", is_system: false, color: "blue", scope_type: "global" as const, created_at: "", updated_at: "" };
 
 const CATALOG_GROUPS = [
     "attendance", "departments", "documents", "employees", "employment_phases", "ess",
@@ -97,7 +97,7 @@ describe("OrganizationPermissionsPage", () => {
         });
 
         vi.mocked(useOrganizationRoles).mockReturnValue({
-            roles: [SYSTEM_ROLE, CUSTOM_ROLE] as unknown as WorkspaceRole[],
+            roles: [SYSTEM_ROLE, CUSTOM_ROLE],
             isLoading: false,
             createRole: vi.fn() as unknown as (_arguments: unknown) => Promise<unknown>,
  

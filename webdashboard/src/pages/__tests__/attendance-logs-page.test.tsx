@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "../../components/ui/toast";
 import * as api from "../../lib/api";
 import { StagingLogsResponse } from "../../lib/api/attendance";
-import { PaginatedResponse, RawAttendanceLog, Workspace } from "../../lib/api/types";
+import { PaginatedResponse, RawAttendanceLog } from "../../lib/api/types";
 import { type RouterMockState } from "../../test/router-mock";
 import AttendanceLogsPage from "../attendance-logs-page";
 
@@ -42,7 +42,6 @@ vi.mock("../../lib/api", () => ({
   fetchOrganization: vi.fn().mockResolvedValue({ name: "Test Organization" }),
   fetchRawAttendanceLogs: vi.fn(),
   fetchEmployees: vi.fn(),
-  fetchOrganization: vi.fn(),
   fetchStagingLogs: vi.fn(),
   resolveStagingLog: vi.fn(),
   dismissStagingLog: vi.fn(),
@@ -78,10 +77,10 @@ describe("AttendanceLogsPage", () => {
 
     });
  
-    vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "test-ws-id", name: "Test Workspace" } as unknown as Workspace);
+    vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "test-ws-id", name: "Test Workspace", created_at: "2025-01-01T00:00:00Z", date_format: "DD/MM/YYYY", default_holiday_ot_multiplier: "1.5", default_language: "en", holiday_overnight_strategy: "split", theme_primary_color: "#000000", time_format: "24h", timezone: "UTC" });
     vi.mocked(api.fetchEmployees).mockResolvedValue({
       data: [
-        { id: "emp-1", full_name: "John Doe", employee_id_number: "EMP001", workspace_id: "ws-1", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }
+        { id: "emp-1", full_name: "John Doe", employee_id_number: "EMP001", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }
       ],
       total: 1,
       page: 1,

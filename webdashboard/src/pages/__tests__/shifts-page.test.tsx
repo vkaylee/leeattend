@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import { ToastProvider } from "../../components/ui/toast";
 import * as api from "../../lib/api";
-import { Shift, Workspace, EmployeeSchedule } from "../../lib/api/types";
+import { Shift, EmployeeSchedule } from "../../lib/api/types";
 import { type RouterMockState } from "../../test/router-mock";
 import ShiftsPage from "../shifts-page";
 
@@ -221,7 +221,7 @@ describe("ShiftsPage - Shift Picker Modal", () => {
  
     vi.mocked(api.fetchShifts).mockResolvedValue(mockShifts as unknown as Shift[]);
  
-    vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "test-ws-id", name: "Test Workspace" } as unknown as Workspace);
+    vi.mocked(api.fetchOrganization).mockResolvedValue({ id: "test-ws-id", name: "Test Workspace", created_at: "2025-01-01T00:00:00Z", date_format: "DD/MM/YYYY", default_holiday_ot_multiplier: "1.5", default_language: "en", holiday_overnight_strategy: "split", theme_primary_color: "#000000", time_format: "24h", timezone: "UTC" });
  
     vi.mocked(api.fetchSchedules).mockResolvedValue(mockSchedules as unknown as EmployeeSchedule[]);
  

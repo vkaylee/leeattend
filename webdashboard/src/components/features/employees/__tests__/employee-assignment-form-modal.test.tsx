@@ -115,7 +115,6 @@ describe("EmployeeAssignmentFormModal (Dual Mode)", () => {
       onClose: vi.fn(),
       editingAssignment: {
         id: "assign-1",
-        workspace_id: "ws-1",
         employment_id: "em-1",
         home_location_id: "loc-1",
         host_location_id: "loc-2",

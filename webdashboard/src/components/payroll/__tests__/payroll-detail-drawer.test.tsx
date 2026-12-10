@@ -41,7 +41,6 @@ const mockEmployee: Employee = {
   id: "emp-1",
   full_name: "John Doe",
   employee_id_number: "EMP001",
-  workspace_id: "ws-1",
   created_at: "",
   updated_at: "",
   tags: [],

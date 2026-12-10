@@ -25,11 +25,11 @@ import { createQueryKey } from "@/lib/query-keys";
 export interface IntervalDraft {
   breakDuration: number;
   breakEnd: string;
-  breakStart: string;
-  endTime: string;
-  endDayOffset: number;
-  intervalName: string;
   breakPunchMode: "none" | "required";
+  breakStart: string;
+  endDayOffset: number;
+  endTime: string;
+  intervalName: string;
   isFixedBreak: boolean;
   isNightShift: boolean;
   key: string;

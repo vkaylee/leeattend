@@ -108,8 +108,8 @@ describe("ReportsPage", () => {
       default_holiday_ot_multiplier: "1.5",
       holiday_overnight_strategy: "split",
     });
-    vi.mocked(api.fetchEmployees).mockResolvedValue({ data: [{ id: "emp-1", full_name: "John Doe", workspace_id: "test-ws-id", employee_id_number: "E01", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }], total: 1, page: 1, limit: 50 });
-    vi.mocked(api.searchEmployees).mockResolvedValue({ data: [{ id: "emp-1", full_name: "John Doe", workspace_id: "test-ws-id", employee_id_number: "E01", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }], total: 1, page: 1, limit: 50 });
+    vi.mocked(api.fetchEmployees).mockResolvedValue({ data: [{ id: "emp-1", full_name: "John Doe", employee_id_number: "E01", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }], total: 1, page: 1, limit: 50 });
+    vi.mocked(api.searchEmployees).mockResolvedValue({ data: [{ id: "emp-1", full_name: "John Doe", employee_id_number: "E01", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", tags: [] }], total: 1, page: 1, limit: 50 });
     vi.mocked(api.fetchDepartments).mockResolvedValue([]);
     vi.mocked(api.fetchAttendanceReport).mockImplementation(() => Promise.resolve({
       data: [{ employee_id: "emp-1", employee_name: "John Doe", total_std_units: 440, total_ot_units: 40, total_leave_days: 0, computed_std_hours: 800, computed_ot_hours: 100 }],
@@ -611,8 +611,8 @@ describe("ReportsPage", () => {
     const user = userEvent.setup();
     // Setup specific mock for departments
     vi.mocked(api.fetchDepartments).mockResolvedValue([
-      { id: "dept-1", name: "Engineering", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
-      { id: "dept-2", name: "HR", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 }
+      { id: "dept-1", name: "Engineering", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+      { id: "dept-2", name: "HR", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 }
     ]);
  
 
@@ -732,9 +732,9 @@ describe("ReportsPage", () => {
 
   it("renders a compact searchable department selector", async () => {
     vi.mocked(api.fetchDepartments).mockResolvedValue([
-      { id: "dept-1", name: "Engineering", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
-      { id: "dept-2", name: "HR", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
-      { id: "dept-3", name: "Design", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 }
+      { id: "dept-1", name: "Engineering", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+      { id: "dept-2", name: "HR", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+      { id: "dept-3", name: "Design", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 }
     ]);
 
     renderWithProviders(<ReportsPage />);
@@ -752,15 +752,14 @@ describe("ReportsPage", () => {
         {
           id: "emp-1",
           full_name: "Nguyen Van A",
-          employee_code: "EMP001",
-          department: "Engineering",
-          active: true,
+          employee_id_number: "EMP001",
+          department_name: "Engineering",
+          tags: [],
           created_at: "2025-01-01T00:00:00Z",
           updated_at: "2025-01-01T00:00:00Z",
-          workspace_id: "test-ws-id",
-        } as unknown as Employee,
+        },
       ],
-      meta: { total: 1, page: 1, limit: 10, total_pages: 1 },
+      total: 1, page: 1, limit: 10,
     });
 
     renderWithProviders(<ReportsPage />);

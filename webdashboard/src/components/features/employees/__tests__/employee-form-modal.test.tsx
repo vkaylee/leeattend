@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import React from "react";
+
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Employee } from "@/lib/api";
@@ -36,7 +37,6 @@ const employee: Employee = {
   id: "emp-1",
   full_name: "Alice Nguyen",
   employee_id_number: "EMP-001",
-  workspace_id: "ws-1",
   user_id: "user-abc",
   created_at: "2024-06-15T00:00:00Z",
   updated_at: "2024-06-15T00:00:00Z",

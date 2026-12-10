@@ -92,9 +92,9 @@ export function ShiftsContent({ hook, monthlyRoster }: ShiftsContentProps) {
         <Suspense fallback={null}>
           <ScheduleLifecyclePanel
             employeeSchedule={employeeSchedule}
-            isLoading={isScheduleLoading}
-            isError={isScheduleError}
             error={scheduleError}
+            isError={isScheduleError}
+            isLoading={isScheduleLoading}
             weekDays={weekDays}
           />
         </Suspense>

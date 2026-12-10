@@ -34,6 +34,7 @@ type IntervalFixture = Partial<{
   break_end: string | null;
   break_punch_mode: "none" | "required";
   break_start: string | null;
+  end_day_offset: number;
   end_time: string;
   sort_order: number;
   start_time: string;
@@ -69,8 +70,7 @@ function makeShift(id: string, name: string, intervals: ReturnType<typeof iv>[])
     parent_shift_id: null,
     report_symbol: null,
     updated_at: "2025-01-01T00:00:00Z",
-    workspace_id: "ws-1",
-  } as unknown as Shift;
+  };
 }
 
 const MORNING = makeShift("s1", "Morning Shift", [
@@ -89,7 +89,7 @@ const SPLIT = makeShift("s2", "Split Shift", [
 ]);
 
 const NIGHT = makeShift("s3", "Night Shift", [
-  iv({ end_time: "06:00:00", is_night_shift: true, start_time: "22:00:00" }),
+  iv({ end_day_offset: 1, end_time: "06:00:00", start_time: "22:00:00" }),
 ]);
 
 function renderModal(shifts: Shift[], onSelectShift = vi.fn()) {

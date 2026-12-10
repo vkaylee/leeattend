@@ -109,7 +109,6 @@ const mockEmployee = (id: string, name: string, active = true, department?: stri
     id,
     full_name: name,
     employee_id_number: `EMP-${id}`,
-    workspace_id: "test-ws-id",
     active_employment_id: active ? `employment-id-${id}` : null,
     created_at: "2025-01-01T00:00:00Z",
     updated_at: "2025-01-01T00:00:00Z",
@@ -506,9 +505,9 @@ describe("EmployeesPage", () => {
     // ────────────────────────────────────────────────────────────
 
     const mockDepartments: Department[] = [
-        { id: "dept-1", name: "Engineering", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
-        { id: "dept-2", name: "Sales", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
-        { id: "dept-3", name: "HR", workspace_id: "test-ws-id", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+        { id: "dept-1", name: "Engineering", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+        { id: "dept-2", name: "Sales", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
+        { id: "dept-3", name: "HR", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", active_employee_count: 0 },
     ];
 
     it("renders department filter button in header", async () => {

@@ -3,8 +3,6 @@ import { AlertTriangle, CheckCircle2, RefreshCw, Save, ShieldCheck } from "lucid
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import Button from "@/components/ui/button";
-import { Typography } from "@/components/ui/typography";
 import type {
   EarlyArrivalStrategy,
   MonthlyDenominator,
@@ -16,6 +14,9 @@ import type {
   WorkPolicyVersion,
   WorkPolicyVersionFields,
 } from "@/lib/api/payroll";
+
+import Button from "@/components/ui/button";
+import { Typography } from "@/components/ui/typography";
 
 interface ReferenceOptions {
   overtimeVersions: { id: string; label: string }[];

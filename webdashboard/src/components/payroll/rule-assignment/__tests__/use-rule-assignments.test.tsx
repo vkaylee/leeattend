@@ -48,7 +48,6 @@ describe("useRuleAssignments", () => {
     vi.mocked(payrollApi.fetchPayrollRuleAssignments).mockResolvedValueOnce([
       {
         id: "a-1",
-        organization_id: "org-1",
         rule_definition_id: "rule-1",
         assignee_type: "organization",
         assignee_id: null,
@@ -57,7 +56,6 @@ describe("useRuleAssignments", () => {
       },
       {
         id: "a-2",
-        organization_id: "org-1",
         rule_definition_id: "rule-1",
         assignee_type: "department",
         assignee_id: "dept-1",
@@ -70,7 +68,6 @@ describe("useRuleAssignments", () => {
     vi.mocked(departmentsApi.fetchDepartments).mockResolvedValueOnce([
       {
         id: "dept-1",
-        organization_id: "org-1",
         name: "Engineering",
         active_employee_count: 5,
         created_at: "",

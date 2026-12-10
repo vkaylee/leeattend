@@ -6,9 +6,15 @@ import { describe, expect, it, vi } from "vitest";
 // ── Mocks ────────────────────────────────────────────────────────────────────
 const mockSetActions = vi.fn();
 const mockFetchMyPermissions = vi.fn();
+const { routeOptions } = vi.hoisted(() => ({
+  routeOptions: new Map<string, { component?: React.ComponentType; beforeLoad?: () => Promise<void> }>(),
+}));
 
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (opts: Record<string, unknown>) => opts,
+  createFileRoute: (path: string) => (opts: { component?: React.ComponentType; beforeLoad?: () => Promise<void> }) => {
+    routeOptions.set(path, opts);
+    return opts;
+  },
   Outlet: () => <div data-testid="outlet" />,
   redirect: (opts: Record<string, unknown>) => ({ isRedirect: true, ...opts }),
 }));
@@ -27,14 +33,20 @@ vi.mock("@/hooks/use-header-actions", () => ({
 }));
 
 // Dynamic import so mocks are hoisted before the module loads
-const { Route } = await import("../shifts");
-const { Route: ReportsRoute } = await import("../reports");
-const { Route: AdjustmentsRoute } = await import("../attendance-adjustments");
-const { Route: AttendanceLogsRoute } = await import("../attendance-logs");
+await import("../shifts");
+await import("../reports");
+await import("../attendance-adjustments");
+await import("../attendance-logs");
+
+function getRouteOptions(path: string) {
+  const options = routeOptions.get(`/_authenticated/_organization/${path}`);
+  if (!options?.beforeLoad) throw new Error(`Missing guard for ${path}`);
+  return { ...options, beforeLoad: options.beforeLoad };
+}
 
 describe("Shifts layout route", () => {
-  const Component = Route.component as React.FC;
-  const beforeLoad = Route.beforeLoad as () => Promise<void>;
+  const { component: Component, beforeLoad } = getRouteOptions("shifts");
+  if (!Component) throw new Error("Missing shifts component");
 
   it("injects ShiftsSectionNav into header actions on mount", () => {
     render(<Component />);
@@ -70,9 +82,9 @@ describe("Shifts layout route", () => {
   });
 
   it("guards /reports, /attendance-adjustments, and /attendance-logs by permission", async () => {
-    const reportsGuard = ReportsRoute.beforeLoad as () => Promise<void>;
-    const adjustmentsGuard = AdjustmentsRoute.beforeLoad as () => Promise<void>;
-    const logsGuard = AttendanceLogsRoute.beforeLoad as () => Promise<void>;
+    const reportsGuard = getRouteOptions("reports").beforeLoad;
+    const adjustmentsGuard = getRouteOptions("attendance-adjustments").beforeLoad;
+    const logsGuard = getRouteOptions("attendance-logs").beforeLoad;
 
     mockFetchMyPermissions.mockResolvedValueOnce({ permissions: ["departments:read"] });
     await expect(reportsGuard()).rejects.toMatchObject({ isRedirect: true, to: "/" });

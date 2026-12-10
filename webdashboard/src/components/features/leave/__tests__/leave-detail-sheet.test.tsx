@@ -27,7 +27,6 @@ describe("LeaveDetailSheet Component", () => {
     department_name: "Engineering",
     created_at: "2024-01-01T00:00:00Z",
     updated_at: "2024-01-01T00:00:00Z",
-    workspace_id: "ws-1",
     tags: [],
   };
 
@@ -35,9 +34,9 @@ describe("LeaveDetailSheet Component", () => {
     {
       id: "lt-annual",
       name: "Annual Leave",
-      days_allowed: 12,
+      code: "annual",
+      created_at: "2024-01-01T00:00:00Z",
       is_paid: true,
-      requires_approval: true,
     },
   ];
 
@@ -50,6 +49,9 @@ describe("LeaveDetailSheet Component", () => {
     reason: "Family vacation",
     status: "pending",
     duration_type: "full_day",
+    attachment_file_ids: [],
+    created_at: "2026-11-01T00:00:00Z",
+    updated_at: "2026-11-01T00:00:00Z",
   };
 
   beforeEach(() => {

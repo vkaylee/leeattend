@@ -47,7 +47,7 @@ describe('LeaveHistoryModal', () => {
                 id: 'h-1',
                 date: '2026-02-01',
                 transaction_type: 'usage',
-                amount: -2,
+                amount: '-2',
                 reason: 'Sick Leave Usage',
                 created_at: '2026-02-01T00:00:00Z',
             }

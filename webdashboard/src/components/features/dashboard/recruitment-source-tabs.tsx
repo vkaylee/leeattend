@@ -15,13 +15,14 @@ import {
     YAxis,
 } from "recharts";
 
+import type { RecruitmentEffectivenessAnalytics } from "@/hooks/use-dashboard";
+
 import { ChartTableTwin, type ChartTableColumn } from "@/components/features/dashboard/chart-table-twin";
 import {
     HR_CHART_TOOLTIP_STYLE as TOOLTIP_STYLE,
     type TranslateFn,
 } from "@/components/features/dashboard/dashboard-hr-shared";
 import { Typography } from "@/components/ui/typography";
-import type { RecruitmentEffectivenessAnalytics } from "@/hooks/use-dashboard";
 import { colorByEntityWithKnown } from "@/lib/stable-colors";
 
 /** Stable per-source-type colors — a source keeps the same hue across re-renders. */

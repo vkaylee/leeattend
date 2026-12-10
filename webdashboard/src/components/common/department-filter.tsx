@@ -1,10 +1,10 @@
 import type { TFunction } from "i18next";
 
 import type { ControlSize } from "@/components/ui/control-styles";
+import type { Department } from "@/lib/api/types";
 
 import { FilterPanel } from "@/components/ui/filter-panel";
 import { FilterTrigger } from "@/components/ui/filter-trigger";
-import type { Department } from "@/lib/api/types";
 
 interface DepartmentFilterProps {
   departments: Department[];

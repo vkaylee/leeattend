@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+
 import React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -218,8 +219,8 @@ function BreakWindowFields({
         {t("shifts.modal.break_window_label", "Break window")}
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-        <TimeField id={`break-start-${iv.key}`} label={t("shifts.modal.break_start", "Break Start")} value={iv.breakStart} onChange={(breakStart) => onUpdate({ breakStart })} />
-        <TimeField id={`break-end-${iv.key}`} label={t("shifts.modal.break_end", "Break End")} value={iv.breakEnd} onChange={(breakEnd) => onUpdate({ breakEnd })} />
+        <TimeField id={`break-start-${iv.key}`} label={t("shifts.modal.break_start", "Break Start")} onChange={(breakStart) => onUpdate({ breakStart })} value={iv.breakStart} />
+        <TimeField id={`break-end-${iv.key}`} label={t("shifts.modal.break_end", "Break End")} onChange={(breakEnd) => onUpdate({ breakEnd })} value={iv.breakEnd} />
       </div>
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
         {t("shifts.modal.break_window_hint", "Use 24-hour time within this work period.")}

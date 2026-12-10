@@ -74,9 +74,9 @@ export function FileGrid({ files, onViewFile, onDownloadFile, onDeleteFile }: Fi
             role={onViewFile ? "button" : undefined}
             tabIndex={onViewFile ? 0 : undefined}
           >
-            {(onDownloadFile || onDeleteFile) && (
+            {(onDownloadFile !== undefined || onDeleteFile !== undefined) && (
               <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                {onDownloadFile && (
+                {onDownloadFile !== undefined && (
                   <Button
                     className="w-8 h-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm"
                     onClick={(e: React.MouseEvent) => {
@@ -89,7 +89,7 @@ export function FileGrid({ files, onViewFile, onDownloadFile, onDeleteFile }: Fi
                     <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                   </Button>
                 )}
-                {onDeleteFile && (
+                {onDeleteFile !== undefined && (
                   <Button
                     className="w-8 h-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm hover:text-red-600"
                     onClick={(e: React.MouseEvent) => {

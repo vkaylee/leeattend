@@ -42,7 +42,6 @@ vi.mock("@/hooks/use-datetime", () => ({
 
 const mockEmployee: Employee = {
   id: "emp-1",
-  workspace_id: "ws-1",
   full_name: "Nguyen Van A",
   employee_id_number: "EMP001",
   created_at: "2024-01-01T00:00:00Z",
@@ -52,7 +51,6 @@ const mockEmployee: Employee = {
 
 const mockPayslip: Payslip = {
   id: "slip-1",
-  workspace_id: "ws-1",
   employment_id: "emp-1",
   period_start: "2026-01-01",
   period_end: "2026-01-31",
@@ -91,7 +89,6 @@ const mockPayslip: Payslip = {
       },
       definition: {
         id: "def-1",
-        workspace_id: "ws-1",
         name: "Base Salary",
         code: "BS",
         created_at: "2024-01-01T00:00:00Z",
@@ -105,6 +102,7 @@ const mockPayslip: Payslip = {
 };
 
 const mockOrganization: Organization = {
+  id: "org-1",
   name: "Tech Company Ltd",
   date_format: "DD/MM/YYYY",
   time_format: "HH:mm",

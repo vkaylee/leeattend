@@ -1,9 +1,13 @@
 import type { Shift } from "@/lib/api";
 
+export function getFirstShiftInterval(shift: { intervals?: Shift["intervals"] | null }) {
+  return shift.intervals?.at(0);
+}
+
 /** Extract interval fields from the first interval of a shift. */
 // eslint-disable-next-line complexity -- intentionally co-located null-safe accessors; each ?? branch is trivial
 export function parseShiftInterval(shift: Shift) {
-  const iv = shift.intervals?.[0];
+  const iv = getFirstShiftInterval(shift);
   return {
     startTime: iv?.start_time ?? null,
     endTime: iv?.end_time ?? null,

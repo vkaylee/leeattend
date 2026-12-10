@@ -39,10 +39,12 @@ function createWrapper() {
 }
 
 const PREVIEW = {
+  can_commit: true,
   valid_rows: [
     {
       row_number: 1,
       employee_code: "EMP001",
+      employee_id: "emp-1",
       full_name: "Alice",
       employment_id: "e-1",
       start_date: "2022-01-01",
@@ -50,10 +52,10 @@ const PREVIEW = {
       termination_reason: "resignation",
       termination_notes: "",
       prorated_leaves: [],
+      warnings: [],
     },
   ],
   invalid_rows: [],
-  prorated_leave_configs: [],
 };
 
 const XLSX_FILE = new File(["x"], "terminations.xlsx");
@@ -103,6 +105,7 @@ describe("useImportStateMachine", () => {
   it("selects the invalid tab when the preview has no valid rows", async () => {
     vi.mocked(employeesApi.uploadTerminationImportPreview).mockResolvedValue({
       ...PREVIEW,
+      can_commit: false,
       valid_rows: [],
       invalid_rows: [
         { row_number: 2, employee_code: "EMP002", raw_termination_date: "bad", reason: "Invalid date" },
@@ -136,9 +139,7 @@ describe("useImportStateMachine", () => {
   it("completes synchronously when confirmation returns no queued job", async () => {
     vi.mocked(employeesApi.uploadTerminationImportPreview).mockResolvedValue(PREVIEW);
     vi.mocked(employeesApi.confirmTerminationImport).mockResolvedValue({
-      job_id: null,
       success_count: 1,
-      errors: [],
     });
     const { result } = renderHook(() => useImportStateMachine( vi.fn()), {
       wrapper: createWrapper(),
@@ -163,7 +164,6 @@ describe("useImportStateMachine", () => {
     vi.mocked(employeesApi.confirmTerminationImport).mockResolvedValue({
       job_id: "job-1",
       success_count: 0,
-      errors: [],
     });
     vi.mocked(employeesApi.fetchTerminationJobStatus).mockResolvedValue({ job_id: "job-1", status: "completed", result: { success_count: 3 } });
     const { result } = renderHook(() => useImportStateMachine( vi.fn()), {
@@ -191,7 +191,6 @@ describe("useImportStateMachine", () => {
     vi.mocked(employeesApi.confirmTerminationImport).mockResolvedValue({
       job_id: "job-1",
       success_count: 0,
-      errors: [],
     });
     vi.mocked(employeesApi.fetchTerminationJobStatus).mockResolvedValue({
       job_id: "job-1",

@@ -227,6 +227,26 @@ describe("CustomFieldRenderer", () => {
   // ── Unknown / Fallback ────────────────────────────────────────────────────
 
   describe("unknown field type", () => {
+    it("renders object values even when they contain a toString property", () => {
+      render(
+        <CustomFieldRenderer
+          value={buildValue({ field_type: "text", value: { toString: "not a function" } })}
+        />,
+      );
+      expect(screen.getByText('{"toString":"not a function"}')).toBeInTheDocument();
+    });
+
+    it("renders arrays as JSON for non-multiselect fields", () => {
+      render(<CustomFieldRenderer value={buildValue({ value: ["first", { toString: "value" }] })} />);
+      expect(screen.getByText('["first",{"toString":"value"}]')).toBeInTheDocument();
+    });
+
+    it("uses JSON representation consistently for object link values", () => {
+      render(<CustomFieldRenderer value={buildValue({ field_type: "email", value: { label: "work" } })} />);
+      expect(screen.getByRole("link")).toHaveAttribute("href", 'mailto:{"label":"work"}');
+      expect(screen.getByRole("link")).toHaveTextContent('{"label":"work"}');
+    });
+
     it("renders the string representation for an unrecognised field type", () => {
       render(
         <CustomFieldRenderer

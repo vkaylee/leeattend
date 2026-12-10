@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { format } from "date-fns";
 import { Clock, Loader2, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
+
+import { format } from "date-fns";
 
 import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";

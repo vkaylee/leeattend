@@ -39,19 +39,16 @@ departments: Department[] | undefined;
 editingShift: Shift | null;
 employees: Employee[] | undefined;
 employeeSchedule: EmployeeSchedule | undefined;
-isScheduleLoading: boolean;
-isScheduleError: boolean;
-scheduleError: Error | null;
 employeesError: Error | null;
 endDate: string;
 handleApplyShift: (shiftId: string | null) => void;
 handleAssign: () => void;
 handleAssignAllWeek: (shiftId: string | null) => void;
-
-
 handleAssignBulk: (shiftId: string | null) => void;
 handleCopyPreviousMonth: () => Promise<void>;
 handleCopyPreviousWeek: () => Promise<unknown>;
+
+
 handleCreateShift: () => void;
 handleMonthBulkAssign: (assignments: { employeeId: string; employmentId?: string; dates: string[] }[], shiftId: string | null, onRowStatus?: (employeeId: string, status: "saving" | "saved" | "error") => void) => Promise<void>;
 handleMonthDeleteRoster: (assignments: { employeeId: string; dates: string[] }[]) => Promise<void>;
@@ -69,6 +66,8 @@ isForever: boolean;
 isMonthError: boolean;
 isMonthLoading: boolean;
 isPatternModalOpen: boolean;
+isScheduleError: boolean;
+isScheduleLoading: boolean;
 isShiftPickerOpen: boolean;
 monthDays: Date[];
 monthError: Error | null;
@@ -85,6 +84,7 @@ openEditModal: (shift: Shift) => void;
 patterns: WorkingPattern[] | undefined;
 refetchEmployees: () => Promise<unknown>;
 refetchMonthSchedules: () => Promise<unknown>;
+scheduleError: Error | null;
 selectedDays: string[];
 selectedEmployee: Employee | null;
 selectedEmployeeIds: string[];

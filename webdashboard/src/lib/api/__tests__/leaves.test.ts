@@ -171,13 +171,13 @@ describe("leaves API", () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(okRes(undefined));
     await adjustLeaveBalance("emp-1", {
       leave_type_id: "lt-1",
-      amount: 1,
+      amount: "1",
       reason: "correction",
       transaction_date: "2026-01-01",
     });
     const opts = vi.mocked(apiFetch).mock.calls[0][1] as RequestInit;
     expect(opts.method).toBe("POST");
-    expect(JSON.parse(opts.body as string).amount).toBe(1);
+    expect(JSON.parse(opts.body as string).amount).toBe("1");
   });
 
   it("fetchLeavePolicies: GET list", async () => {
