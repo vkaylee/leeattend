@@ -72,7 +72,7 @@ Attendance pairing and calculation logic is retained in-process within pure Go p
 
 - **Choice:** Pure Go packages under `internal/domain/pairing`, `internal/domain/matcher`, and `internal/domain/payroll`.
 - **Invariants:**
-  - Zero imports of `database/sql`, `pgx`, Redis, or HTTP clients.
+  - Zero imports of `database/sql`, `pgx`, datastore adapters or HTTP clients.
   - Zero wall-clock reads (`time.Now()` must be passed in as parameter).
   - Zero global state or mutable package-level variables.
   - Deterministic input snapshot in, deterministic result out.

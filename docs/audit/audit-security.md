@@ -50,7 +50,7 @@ LeeAttend implements a multi-tier security architecture with JWT authentication,
 
 ### Findings
 
-- **SEC-004** (Low): No explicit rate limiting on authentication endpoints
+- **SEC-004** (historical): Authentication rate-limit finding superseded by PostgreSQL security state in [ADR-0006](../decisions/0006-postgres-runtime-state.md); not a new instruction to add a limiter datastore.
 - **SEC-005** (Info): Parameterized repository queries reduce injection risk; continue boundary and integration testing
 
 ## Infrastructure Security
@@ -60,7 +60,7 @@ LeeAttend implements a multi-tier security architecture with JWT authentication,
 | HTTPS | ⚠️ Depends on deployment (Nginx/reverse proxy) |
 | CORS | ✅ Configured in Go HTTP middleware |
 | Database connections | ✅ Connection pool via `pgxpool` |
-| Redis | ⚠️ Connection without TLS in dev mode |
+| Retired transport TLS finding | Historical; superseded by ADR-0006, not an active dependency |
 | Docker isolation | ✅ All services containerized |
 | Secret management | ⚠️ Environment variables (`.env` file) |
 

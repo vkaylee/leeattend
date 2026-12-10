@@ -1,6 +1,9 @@
 # LeeAttend Routes and Large Handler Refactor Plan
 
-Status: Proposed; no source refactor started.
+Status: Draft; no source refactor authorized by this document.
+
+## Runtime baseline update (2026-12-10)
+The inventory, counts, line references and working-tree snapshot below describe the original proposal, not a current source census. Re-inventory before implementation. [ADR-0006](../decisions/0006-postgres-runtime-state.md) supersedes the former transport: PostgreSQL auth versions/security buckets, fenced outbox imports and expiring worker heartbeats; reports return synchronous XLSX and monitoring uses REST/SSE. Required crypto/HMAC configuration fails startup validation. Preserve these current contracts, not retired routes or optional security backends. This documentation update neither approves the refactor nor closes live acceptance in the [migration record](redis-to-postgres.md).
 
 ## 1. Objective
 
@@ -10,12 +13,12 @@ Preserve exactly:
 
 - dependency ownership, construction order, shared repository instances, and lifecycle ownership;
 - global middleware order and protected/public router split;
-- route literals, HTTP methods, route precedence, handler binding, authorization, status codes, JSON/error contracts, database queries/schema, audit events, logs, metrics, Redis behavior, storage behavior, SSE/WebSocket behavior;
+- route literals, HTTP methods, route precedence, handler binding, authorization, status codes, JSON/error contracts, database queries/schema, audit events, logs, metrics, PostgreSQL runtime-state behavior, storage behavior, SSE behavior;
 - current working-tree changes outside approved refactor scope.
 
 ## 2. Non-goals
 
-- No API path, method, status, auth, JSON, database, migration, observability, Redis, storage, stream, or lifecycle behavior change.
+- No API path, method, status, auth, JSON, database, migration, observability, PostgreSQL runtime-state, storage, stream, or lifecycle behavior change.
 - No generic route table, route DSL, factory, service locator, or DI framework.
 - No new abstraction only to remove a few `registerRoute` lines.
 - No repository refactor.
@@ -26,7 +29,7 @@ Preserve exactly:
 ## 3. Mandatory rule compliance
 
 Read: `CLAUDE.md`.
-Read: `.leedevkit/templates/CLAUDE.base.md`.
+Read: `~/.leedevkit/current/templates/CLAUDE.base.md`.
 Read: `.agent/rules/project-structure.md`.
 Read: `.agent/rules/coding-standards.md`.
 Read: `.agent/rules/development-workflow.md`.
@@ -58,14 +61,14 @@ Keep all above files unchanged. Also preserve `apiserver/internal/repository/shi
 `apiserver/routes.go:20-228` contains `buildRouter` at 229 lines. It currently owns:
 
 1. chi root router creation;
-2. revocation/rate-limiter selection from one Redis client;
+2. PostgreSQL auth-version checking and atomic security-bucket wiring;
 3. protected router creation with `AuthMiddlewareWithRevocation`;
 4. organization authorizer/repository construction;
-5. crypto service optional initialization and warning behavior;
+5. validated crypto service wiring without weakening startup validation;
 6. health setup;
 7. repository and handler construction for organization, people, employee/attendance, scheduling, leave, payroll/ESS, workflows/notifications, reports/files/documents/lifecycle, system, monitor, auth, dashboard;
 8. feature-flag middleware closure for ESS;
-9. public/protected/WS route registration order;
+9. public/protected route registration order;
 10. outer middleware chain.
 
 Important shared instances:
@@ -80,12 +83,12 @@ Important shared instances:
 - `swapRepo` is reused by scheduling and ESS.
 - `systemSettingsRepo` is reused by system admin and `service.EmailService`.
 - `scheduleRepo` is reused as repository, lifecycle, shadow, and activation implementation and later in schedule-office worker construction in `main.go`.
-- Redis client is shared by auth, rate limiting, revocation, imports, reports, system admin, monitor, and worker lifecycle.
+- PostgreSQL repositories own auth versions, rate/login buckets, import outbox and worker heartbeats; preserve transaction and lifecycle ownership, not a shared transport-client abstraction.
 - `cfg.StorageDir` is shared by employee import, attendance logs, and leave import.
 
 Construction order is observable through route precedence and feature/middleware wiring. Preserve order unless a phase proves equivalence with route snapshots.
 
-Optional resources must keep behavior: crypto initialization logs a warning and leaves `Crypto` nil on invalid/empty encryption configuration; S3 client failure leaves file storage nil without changing route registration; Redis absence leaves optional backends nil.
+Required crypto/HMAC configuration is validated at startup and fails closed when invalid; do not reintroduce nil security backends or a process-local limiter fallback. Preserve current S3 optional-storage behavior independently of required security configuration. PostgreSQL unavailability must retain the existing typed service-unavailable behavior.
 
 Outer middleware order at `apiserver/routes.go:223-228` is:
 
@@ -126,24 +129,24 @@ Conclusion: do not mass-convert route files. First inventory route signatures an
 ### 5.3 Large handlers
 
 - `apiserver/internal/api/payroll.go`: 1,708 lines, `PayrollHandler` at `:509-513`, 53 methods in this file; additional `ListSalaryManagement` method in `salary_management.go:67-105`. `PayrollRepository` at `payroll.go:462-508` has a broad 46-method contract. Handler spans payslips/salary management, salary components, settings, incentive policies, rules, periods, calculation, input batches, formula rules, impact comparison, authorization, audit, and error mapping.
-- `apiserver/internal/api/monitor.go`: 1,686 lines, `MonitorHandler` at `:348-353`. It combines auth helpers, operational snapshot assembly, Redis reads, durable repository reads, alert CRUD, audit logs, job status, SSE stream, and JWT/WebSocket pre-upgrade auth. `Stream` is a long-lived request loop at `:1030-1079`; `ReportStreamWS` starts at `:1286` and must keep token/auth/upgrade behavior unchanged.
+- `apiserver/internal/api/monitor*.go`: auth helpers, operational snapshots, durable repository reads, alert CRUD, audit logs, job status and SSE. Re-measure file sizes and method boundaries before refactoring; the former report WebSocket handler is retired and must not be restored.
 - `apiserver/internal/api/leaves.go`: 1,098 lines, `LeaveHandler` at `:256-262`. It combines leave types/requests/balances/policies/accrual, behalf assignments, Excel import/upload/template, filesystem handling, authorization, and response/error mapping. `ImportRepository` and `BehalfRepository` are optional overrides with fallback type assertions at `:543-560`; preserve this behavior.
 
 Natural boundaries to evaluate, not assume:
 
 - Payroll: transport parsing/validation helpers; salary-management endpoints; formula/input/impact endpoints; period/calculation endpoints. Keep handler method names and fields or use thin forwarding methods only if route binding and public package tests remain stable. Do not split the broad repository interface unless each new module gets a genuinely independent contract and migration cost is justified.
-- Monitor: auth/claim extraction; snapshot/query mapping; alert/audit CRUD; streaming adapters. Do not move Redis/client ownership or alter stream timing, cancellation, token precedence, status/error body, or observability.
+- Monitor: auth/claim extraction; snapshot/query mapping; alert/audit CRUD; streaming adapters. Do not move PostgreSQL runtime-state/client ownership or alter stream timing, cancellation, token precedence, status/error body, or observability.
 - Leave: leave type/request/balance/policy operations; import/file operations; behalf operations; shared auth/error mapping. File writes and import repository fallback make import extraction higher risk.
 
 Existing tests are substantial but unevenly grouped:
 
 - payroll: `apiserver/internal/api/payroll_test.go` (~1,610 lines), `payroll_periods_test.go`, `salary_management_test.go`; route tests in `routes_payroll_test.go` and `router_test.go`;
-- monitor: `apiserver/internal/api/monitor_test.go` (~624 lines), including auth, snapshot, validation, SSE, alert CRUD/conflicts, audit logs, durable jobs, and WS pre-upgrade auth;
+- monitor: `apiserver/internal/api/monitor_test.go` (~624 lines), including auth, snapshot, validation, SSE, alert CRUD/conflicts, audit logs, durable jobs and SSE authorization; re-read current tests before adding characterization;
 - leave: `apiserver/internal/api/leaves_test.go` (~747 lines), including submit validation/auto-approval, balances/history, policies, accrual/jobs, behalf, import endpoints;
 - no test currently exercises full `buildRouter` construction;
 - route tests are not a complete route matrix, so characterization coverage is required before moving route bindings or handler methods;
 - no single test currently proves global middleware ordering and public/protected/ESS scope together;
-- no router-construction test protects optional S3 wiring, readiness dependency wiring, or Redis-degraded construction.
+- no router-construction test protects optional S3 wiring, readiness dependency wiring, or PostgreSQL runtime-state-degraded construction.
 
 Compatibility registrations that must remain explicit and covered if route files change:
 
@@ -157,7 +160,7 @@ These may be intentional compatibility behavior. Do not deduplicate without evid
 
 Preserve current direction:
 
-`routes.go`/transport wiring → `internal/api` handlers → repository/service/infra interfaces → concrete repositories/Redis/storage.
+`routes.go`/transport wiring → `internal/api` handlers → repository/service/infra interfaces → concrete repositories/PostgreSQL runtime-state/storage.
 
 Do not make handlers import route/bootstrap code. Do not pass DB connections into new pure domain helpers. Keep authorization in handler boundary before repository calls. Keep audit emission at existing request points. Keep repositories and their shared instances owned by router bootstrap.
 
@@ -167,7 +170,7 @@ Risks requiring explicit review per phase:
 - pointer/value receiver method sets and zero-value handlers used in route tests;
 - route precedence for overlapping paths such as `/api/v1/monitor/jobs/{job_id}` versus `/api/v1/jobs/{job_id}`, payroll period routes, and leave/job routes;
 - middleware scope: protected/public split, ESS feature flag, global rate limit, revocation, CORS, locale, request ID;
-- mutable or long-lived behavior: Redis queues/keys, storage directory writes, SSE ticker/cancellation, WebSocket JWT checks, S3 optional storage;
+- mutable or long-lived behavior: storage directory writes, fenced outbox leases/checkpoints, SSE ticker/cancellation and S3 optional storage;
 - audit and redaction: payroll salary-management audit and monitor summary sanitization;
 - optional nil dependencies and fallback repository type assertions.
 
@@ -180,7 +183,7 @@ Risks requiring explicit review per phase:
 | Route registration formatting/local grouping | Low–Medium | 424 bindings; route precedence and literal drift possible | Mostly skip; retain explicit calls |
 | Extract pure parsing/validation helpers | Low–Medium | Testable if no auth/repo/response behavior moves | Good first handler phase |
 | Split Payroll handler modules | High | Broad repository contract, audit, auth, many endpoints/tests | Last; one bounded domain at a time |
-| Split Monitor handler modules | High | Redis, SSE, WebSocket, JWT, long-lived request lifecycle | Last; extract pure mapping/auth helpers first |
+| Split Monitor handler modules | High | PostgreSQL, SSE, JWT, long-lived request lifecycle | Last; extract pure mapping/auth helpers first |
 | Split Leave handler modules | High | filesystem, imports, optional repository fallbacks, PII/reasons | Last; leave import/file path together until characterized |
 | Change route helper or generic route abstraction | High/low benefit | Central method/path/PathValue compatibility surface | Skip |
 
@@ -191,8 +194,8 @@ Risks requiring explicit review per phase:
 | Changed behavior | Intended observable change is source organization only; no endpoint behavior change |
 | Existing behavior | Every moved endpoint keeps exact path, method, precedence, handler binding, status, body, headers, and errors |
 | Inputs/boundaries | malformed UUIDs, query/body limits, missing fields, invalid dates, pagination limits, duplicate payroll inputs, invalid monitor trace/status/state, import files |
-| State | nil optional dependencies, existing repositories, partial import, Redis unavailable, stale monitor jobs, already acknowledged/resolved alerts, closed/reopened payroll periods |
-| Failures | repository errors, `pgx.ErrNoRows`, authorization failures, crypto/S3/Redis unavailable, storage write/parse failure, SSE cancellation, WS invalid/missing JWT |
+| State | nil optional dependencies, existing repositories, partial import, PostgreSQL runtime-state unavailable, stale monitor jobs, already acknowledged/resolved alerts, closed/reopened payroll periods |
+| Failures | repository errors, `pgx.ErrNoRows`, authorization failures, crypto/S3/PostgreSQL runtime-state unavailable, storage write/parse failure, SSE cancellation, SSE authentication failure |
 | Security | missing user context, forbidden permissions, member fallback, payroll sensitive read, monitor infra/audit permissions, JWT precedence, no auth bypass from extraction |
 | Compatibility | route literals and parameter names; `http.Request.PathValue`; JSON/error envelopes; legacy duplicated aliases currently retained; no DB/schema changes |
 | Operations | request IDs, rate limiting, locale/CORS order, audit events, redaction, stream cancellation, resource cleanup, worker/lifecycle ownership |
@@ -209,9 +212,9 @@ No phase starts until prior phase passes its acceptance criteria. Each phase is 
 
 **Dependency:** none; must respect existing working tree.
 
-**Acceptance criteria:** route inventory has one source-backed record per production registration; protected/public/ESS/WS route scopes are explicit; payroll, monitor, leave success/validation/forbidden/dependency-failure/stream-or-file cases have protection; middleware order and health/readiness dependency wiring are characterized where the current constructor permits; compatibility aliases are preserved; no API behavior changes.
+**Acceptance criteria:** route inventory has one source-backed record per production registration; protected/public/ESS route scopes are explicit; payroll, monitor, leave success/validation/forbidden/dependency-failure/stream-or-file cases have protection; middleware order and health/readiness dependency wiring are characterized where the current constructor permits; compatibility aliases are preserved; no API behavior changes.
 
-**Focused tests:** use repository-supported `leedevkit test api --unit-only --pattern ...` patterns for route, router, payroll, monitor, and leave tests as applicable. Do not treat focused result as final proof.
+**Focused tests:** use configured `leedevkit test api` phases and current repository wrappers for supported focused selection. This project's custom unit gate rejects `--pattern`; do not prescribe that unsupported flag. Focused results do not replace the full integration target.
 
 **Rollback point:** revert only new test lines; leave current source and user files untouched.
 
@@ -223,7 +226,7 @@ No phase starts until prior phase passes its acceptance criteria. Each phase is 
 
 **Dependency:** Phase 0.
 
-**Acceptance criteria:** `buildRouter` has shorter, clearer domain blocks or remains unchanged with a documented skip; all shared repository identities remain the same; ESS feature-flag closure still uses the same `organizationRepo`; optional crypto/S3/Redis behavior unchanged; health handler dependency wiring is unchanged unless separately approved; middleware order unchanged; no route literal changes; public/protected/WS registration scopes remain unchanged.
+**Acceptance criteria:** `buildRouter` has shorter, clearer domain blocks or remains unchanged with a documented skip; all shared repository identities remain the same; ESS feature-flag closure still uses the same `organizationRepo`; startup crypto/HMAC validation and optional S3 behavior unchanged; PostgreSQL security dependencies remain required and fail closed; health handler dependency wiring is unchanged unless separately approved; middleware order unchanged; no route literal changes; public/protected registration scopes remain unchanged.
 
 **Focused tests:** router tests; build/type checks; route registration tests; exact compile-time assertions. Then required gates listed in Phase 5.
 
@@ -255,7 +258,7 @@ No phase starts until prior phase passes its acceptance criteria. Each phase is 
 
 **Dependency:** Phase 0; handler-specific baseline tests.
 
-**Acceptance criteria:** helper inputs/outputs are explicit and testable; no DB/Redis/storage access in pure helpers; authorization remains before business/repository calls; JSON/error/status/header behavior unchanged; no PII is added to logs.
+**Acceptance criteria:** helper inputs/outputs are explicit and testable; no DB/PostgreSQL runtime-state/storage access in pure helpers; authorization remains before business/repository calls; JSON/error/status/header behavior unchanged; no PII is added to logs.
 
 **Focused tests:** existing handler tests plus new table-driven boundary tests for malformed input, forbidden access, repository error mapping, empty collections, and audit/no-store behavior where applicable.
 
@@ -268,7 +271,7 @@ No phase starts until prior phase passes its acceptance criteria. Each phase is 
 **Smallest change:** choose the boundary with the clearest independent responsibility after Phase 3 evidence:
 
 1. Payroll salary-management or formula/input/impact cluster; keep `PayrollHandler` route-facing methods as wrappers if needed.
-2. Monitor alert/audit query mapping only; do not first split SSE/WS.
+2. Monitor alert/audit query mapping only; do not first split SSE.
 3. Leave policy/type cluster; keep import/filesystem/behalf behavior in place until separate characterization exists.
 
 Each extracted module must use explicit existing interfaces or a narrowly scoped interface already justified by independent testing. No broad repository-interface rewrite. Keep response DTOs and package-visible types stable unless tests prove no external use.
@@ -307,8 +310,8 @@ Each extracted module must use explicit existing interfaces or a narrowly scoped
 3. Route registration review; likely no-op.
 4. Pure helper extraction for one handler domain.
 5. Payroll or Leave policy cluster only if tests show a clean boundary.
-6. Monitor alert/query cluster only after stream/WS contracts are separately protected.
-7. Leave import/filesystem or Monitor stream/WS last, and only with explicit benefit.
+6. Monitor alert/query cluster only after SSE contracts are separately protected.
+7. Leave import/filesystem or Monitor SSE last, and only with explicit benefit.
 8. Full verification and diff/status review.
 
 ## 11. Items to skip unless evidence changes
@@ -317,15 +320,15 @@ Each extracted module must use explicit existing interfaces or a narrowly scoped
 - `registerRoute` rewrite: existing compatibility helper has direct tests and a PathValue bridge.
 - Moving all handler methods into separate files without boundary: file splitting alone does not reduce responsibility or test coupling.
 - Splitting broad repository interfaces: likely expands contract and mock churn without clear ownership benefit.
-- Extracting Redis/SSE/WebSocket/storage lifecycle into generic modules: high behavior risk and no current measured need.
+- Extracting PostgreSQL/SSE/storage lifecycle into generic modules: high behavior risk and no current measured need.
 - Changing route order or middleware placement: explicitly prohibited by scope.
 
 ## 12. Findings
 
 1. `routes.go` is long because it is the composition root, not because it contains duplicated business logic. Safe reduction comes from domain-local construction blocks, but helper extraction can hide shared-instance ownership. Treat no-op as valid outcome.
 2. Route files already separate domains and use explicit literals. 424 calls are repetitive by nature, but removing them through generic metadata would reduce reviewability. Exact duplicate scan found no production duplicate route literals. Existing compatibility registrations must not be mistaken for safe duplication cleanup: attendance approval, paper overtime aliases, and holiday `PUT`/`PATCH` are deliberate review points.
-3. `PayrollHandler`, `MonitorHandler`, and `LeaveHandler` are large for different reasons. Payroll has broad endpoint and repository surface; Monitor owns Redis plus long-lived streaming/JWT behavior; Leave mixes policy/request operations with filesystem import fallback. One shared extraction pattern is unsafe.
-4. Existing handler tests are stronger than route matrix tests. Characterization must precede structural changes, especially for route precedence, status/error mapping, authorization, optional dependencies, SSE cancellation, WebSocket pre-upgrade auth, and import/file behavior.
+3. `PayrollHandler`, `MonitorHandler`, and `LeaveHandler` are large for different reasons. Payroll has broad endpoint and repository surface; Monitor owns PostgreSQL runtime-state plus long-lived streaming/JWT behavior; Leave mixes policy/request operations with filesystem import fallback. One shared extraction pattern is unsafe.
+4. Existing handler tests are stronger than route matrix tests. Characterization must precede structural changes, especially for route precedence, status/error mapping, authorization, optional dependencies, SSE cancellation, SSE authentication, and import/file behavior.
 5. Source is ground truth. Graph coverage is best-effort; `apiserver/internal/infra/external`, storage, repository internals, and some parsed ranges are incomplete or excluded. Any implementation must re-read affected source ranges and not infer behavior solely from graph results.
 6. Existing working-tree changes include payroll/work-policy repository work and frontend artifacts. They remain out of scope and must not be staged or altered.
 

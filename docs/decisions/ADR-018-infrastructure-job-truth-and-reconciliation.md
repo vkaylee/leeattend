@@ -9,15 +9,15 @@
 
 ## Context
 
-The infrastructure monitor currently combines Redis queue lengths, Redis counters, worker heartbeats, and best-effort job metadata. Those values are useful signals but are not an authoritative record of job existence or lifecycle. A Redis `BLPOP` removes a job before durable worker claim state exists; Redis-only import progress can disappear on restart; report parent/child counters can diverge; and an open SSE connection can remain technically connected while snapshots stop arriving.
+Historically, volatile transport counters and best-effort metadata could disappear or diverge from accepted jobs, while an SSE connection could stay open without fresh snapshots. ADR-0006 subsequently retired Redis delivery and cache. The durable-ledger, idempotency, fencing and truthful-observation decisions below remain applicable; this document is not a current service inventory.
 
 The operational failure mode is silent ambiguity: an operator sees zero, empty, or live-looking data without being able to determine whether there is genuinely no work, a dependency is unavailable, a worker died between transitions, or a record was lost.
 
 ## Decision
 
-PostgreSQL is the authoritative source of infrastructure job lifecycle. Redis remains a delivery transport and cache, not the source of truth.
+PostgreSQL is the authoritative source of infrastructure job lifecycle and current outbox delivery, per ADR-0006.
 
-Every accepted asynchronous job must have a durable record before Redis dispatch. Every lifecycle mutation must be represented by an append-only event and an idempotent state transition. The supported states are:
+Every accepted asynchronous job must have a durable record before worker delivery. Every lifecycle mutation must be represented by an append-only event and an idempotent state transition. The ledger vocabulary includes the following states; task-specific transitions must follow the current implementation rather than instantiate every historical state:
 
 ```text
 dispatching -> queued -> processing
@@ -61,14 +61,9 @@ Retention and purge must be implemented as an audited housekeeping operation. An
 
 ## Rollout and compatibility
 
-The first rollout is additive and observable:
+The original transport/ledger dual-read rollout and UI flag sequence are superseded by ADR-0006's coordinated cutover; do not implement them as pending work. Reconcile outstanding legacy state before switching writers, preserve durable records, and follow the current cutover/rollback SOP. Reports are synchronous, not queued parent/child jobs.
 
-1. deploy migrations and ledger writes;
-2. dual-read Redis and ledger in reconciliation-only mode;
-3. measure mismatches and repair producers/consumers;
-4. switch monitor snapshots to ledger-backed counts with explicit quality metadata;
-5. enable the new UI presentation using `ff_infra_monitor_truthful_states`;
-6. remove the flag after full rollout and the required review window.
+The cursor-compatibility proposal below is historical, not approval to reintroduce fields absent from the current OpenAPI contract:
 
 The existing numeric jobs cursor remains temporarily supported. The opaque composite cursor is introduced additively as `cursor_token`/`next_cursor_token` and becomes the frontend default before the numeric cursor is deprecated. No existing monitor field is removed in the first API version.
 
@@ -77,7 +72,7 @@ The existing numeric jobs cursor remains temporarily supported. The opaque compo
 ### Positive
 
 - Operators can trace a job from creation through recovery or loss.
-- Redis outages and worker crashes become recoverable, measurable states.
+- Worker crashes and interrupted delivery become recoverable, measurable states.
 - REST and SSE have consistent semantics.
 - UI consumers can distinguish no data from unavailable data.
 - Retry, DLQ, duplicate, and reconciliation behavior becomes testable and auditable.
@@ -98,4 +93,4 @@ The existing numeric jobs cursor remains temporarily supported. The opaque compo
 
 ## Verification gate
 
-This ADR is complete only when migration rollback, queue crash recovery, import/report restart recovery, Redis/DB failure behavior, monitor REST/SSE consistency, and browser-visible stale/degraded states are covered by repository-wrapper integration and E2E tests. Structured telemetry must demonstrate request/trace/job correlation without PII.
+This ADR's acceptance requires migration recovery, queue crash/restart recovery, PostgreSQL failure behavior, monitor REST/SSE consistency and browser-visible stale/degraded states, covered by applicable repository-wrapper integration and E2E checks. Structured telemetry must demonstrate request/trace/job correlation without PII. Retired report-worker recovery is not a current gate; synchronous report behavior remains separately tested. Current evidence and unresolved live browser/import acceptance remain in the [migration record](../plans/redis-to-postgres.md); this edit does not mark them passed.

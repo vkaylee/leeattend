@@ -6,7 +6,7 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 |---|---:|
 | `api` | 2 |
 | `architecture` | 3 |
-| `archive` | 8 |
+| `archive` | 10 |
 | `audit` | 4 |
 | `business` | 4 |
 | `component-local` | 3 |
@@ -16,7 +16,7 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 | `domain` | 2 |
 | `features` | 7 |
 | `operations` | 11 |
-| `plans` | 92 |
+| `plans` | 90 |
 | `root-entrypoint` | 5 |
 | `tooling-context` | 23 |
 
@@ -43,6 +43,8 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/archive/plans/flatten-frontend-settings-routes.md`
 - `docs/archive/plans/normalize-standalone-organization-scope.md`
 - `docs/archive/plans/payroll-historical-rerun.md`
+- `docs/archive/plans/redis-docs-cleanup.md`
+- `docs/archive/plans/standalone-only-conversion.md`
 
 ### `audit`
 
@@ -136,7 +138,6 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/ai_user-rbac-cutover.md`
 - `docs/plans/approval-inbox-menu.md`
 - `docs/plans/attendance-report-uiux-modernization.md`
-- `docs/plans/redis-docs-cleanup.md`
 - `docs/plans/redis-to-postgres.md`
 - `docs/plans/blocker-resolution-plan.md`
 - `docs/plans/chi-router-migration-plan.md`
@@ -209,7 +210,6 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/settings-hub-uiux-improvement-plan.md`
 - `docs/plans/single-db-unification-plan.md`
 - `docs/plans/standalone-db-pool-unification.md`
-- `docs/plans/standalone-only-conversion.md`
 - `docs/plans/standalone-onprem-plan.md`
 - `docs/plans/systematic-ui-route-optimization.md`
 - `docs/plans/theme-switch-vitepress.md`

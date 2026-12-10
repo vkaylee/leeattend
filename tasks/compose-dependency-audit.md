@@ -4,10 +4,10 @@
 
 ## Test impact matrix
 
-- Changed behavior: Compose files and wrappers now resolve repo paths, select declared profiles, validate production/CI manifests, and provide test Redis configuration.
+- Historical changed behavior (2026-12-05): Compose files and wrappers resolved repo paths, selected profiles and validated manifests. The former test transport configuration is retired by ADR-0006.
 - Existing behavior: Development, test, and production service names and networks remain unchanged.
 - Inputs/boundaries: Missing production variables must fail validation; absent `PROJECT_ROOT` must not silently produce blank test mounts; stale profile names must not be accepted.
-- Failures: Dependency startup ordering, PgBouncer readiness, missing Redis configuration, invalid Compose interpolation.
+- Failures: Dependency startup ordering, PgBouncer readiness, missing required runtime configuration and invalid Compose interpolation.
 - Operations: Validation must cover production, development, test, and merged CI Compose configurations.
 - Security: No secrets added; test credentials remain non-production fixtures.
 
@@ -23,14 +23,14 @@
 **Status:** Verified locally (2026-12-05).
 
 - Run tests through `leedevkit test`; it assigns `<namespace>-test-<runid>` projects and holds exclusive locks for the fixed-name Go/Bun caches in `.compose/docker-compose.test.yml`.
-- Test PostgreSQL storage is tmpfs. Test runs do not mount persistent dev DB volumes. Keep PgBouncer/Redis dependencies until focused contract evidence supports removal.
+- Test PostgreSQL storage is tmpfs. Test runs do not mount persistent dev DB volumes. Preserve currently declared dependencies unless focused contract evidence supports a change; the old transport dependency was removed by the separately verified ADR-0006 migration.
 - Cache names deliberately remain non-external. Frontend `node_modules`, Vite build output, shared workspace data and Playwright artifacts have shared write paths; making only caches external is not a safe concurrency upgrade.
 - A second overlapping test command must exit nonzero with the shared-volume contention diagnostic before starting its test services. This is expected refusal, not a passing test. Retry after the first run completes.
 - Verification must observe a successful owning run, expected contention, then a successful sequential run. Do not run `doctor --prune-volumes`, `down -v`, ownership changes, or dev migration/restart as part of this check.
 - `leedevkit exec` is a non-test workflow and does not establish full test-session isolation. Do not run dependency installs, code generation, builds or other workspace/cache writers through it concurrently with tests in the same workspace.
 - Upgrade condition: isolate all writable mounts/artifacts per run, prove cache concurrent-write safety, then measure throughput before changing the locking policy. No concurrency implementation in LDK-5.
 
-Prior timing baseline: full regression approximately 411–434 seconds on this workspace. Extra dependency startup exists for Go unit/lint because current runner depends on healthy PgBouncer/Redis; no dependency removed on assumption.
+Historical timing baseline (2026-12-05): full regression approximately 411–434 seconds on this workspace with the dependency topology then in use. These timings are not current dependency requirements or verification of the later cutover; retain them only as prior measurements.
 
 ### Executed evidence
 

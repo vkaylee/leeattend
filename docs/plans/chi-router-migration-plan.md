@@ -31,7 +31,7 @@ Status: Approved (2026-11-12)
 - [x] **2. Audit và ghi ADR quyết định router** — so sánh giữ `ServeMux` + module hóa với `chi`, ghi lý do chọn `chi` hoặc dừng migration; gồm security boundary, operability, performance, dependency/license/CVE, migration, rollback, owner và removal criteria.
   **Verify:** ADR nằm trong `docs/decisions/`, có trạng thái và acceptance criteria; không code trước khi quyết định được approve.
 
-- [x] **3. Tạo route-module contract** — route modules own registration only; dependency construction remains in `apiserver/routes.go`, passed through typed handler values; modules do not initialize DB/Redis/services.
+- [x] **3. Tạo route-module contract** — route modules own registration only; dependency construction remains in `apiserver/routes.go`, passed through typed handler values; modules do not initialize datastore connections or services.
   **Verify:** each module has explicit domain scope; `main.go` only bootstraps dependencies, builds router and starts server.
 
 - [x] **4. Tạo characterization/contract tests trước migration** — bảo vệ route matching, path parameters, 404/405, public route bypass, authenticated route 401, forbidden route 403, system boundary, CORS preflight, body limit, request ID, rate limit và WebSocket upgrade; không assert implementation detail của router.

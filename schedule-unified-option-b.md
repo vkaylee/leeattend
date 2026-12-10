@@ -79,7 +79,7 @@ Thống nhất phân công lịch làm việc sang mô hình rule có version (`
 - [ ] **Task 8: Reset DB dev có kiểm soát & Verification Gate toàn hệ thống**
   - Action: Sau khi các task trên hoàn tất và người dùng xác nhận thời điểm reset dev DB, dựng lại DB dev từ phased schema mới + seed sạch; chạy toàn bộ test suite và audit UI đa vai trò.
   - Constraints: Chỉ reset dev DB sau khi xác nhận đúng target dev; chạy full suite không dùng `--unit-only`; đọc trực tiếp log từng phase trong `.test_logs/`.
-  - Interface: Toàn hệ thống (`apiserver`, `webdashboard`, `postgres`, `redis`).
+  - Interface: Toàn hệ thống (`apiserver`, `webdashboard`, `postgres`, persistent replay/object storage).
   - Verify:
     - `leedevkit test all --json` báo PASSED mọi phase (`lint-api`, `unit-api`, `int-api`, `lint-web`, `unit-web`, `e2e-web`).
     - Kiểm thử concurrency + HRM scenarios trọng yếu (vào/ra giữa kỳ, đổi phòng ban, multi-employment, DST/overnight, closure/reopen/payroll lock, external late punch, incentive).

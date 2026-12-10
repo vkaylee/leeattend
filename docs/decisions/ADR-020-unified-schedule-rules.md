@@ -85,7 +85,7 @@ One `(employment_id, business_date)` may have **1..N independent shifts** within
   - Propagate a cancellable `workCtx` to `PublishScheduleOffice` so lease loss cancels in-flight publication; verify lease fencing before completion.
   - Never record `uuid.Nil` as `batch_id` when a day is already published (record explicit `already_published` outcome or look up existing batch ID).
   - Emit structured logs (zero PII) on every scan, claim, publish, fail, complete, dead-letter, and heartbeat error.
-  - Expose real `outbox_jobs` queue depth, oldest pending age, retry count, and dead-letter count in monitoring APIs instead of Redis-only counts; refresh worker heartbeat continuously on a timer shorter than Redis TTL.
+  - Expose real `outbox_jobs` queue depth, oldest pending age, retry count and dead-letter count in monitoring APIs; refresh expiring PostgreSQL worker heartbeats before their observation window expires, following ADR-0006.
 
 ### 5. Official-Only Consumers, Replan, Swap, Closure & Payroll Lock
 

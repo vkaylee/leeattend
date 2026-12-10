@@ -20,7 +20,7 @@ Preserve:
 
 - Singleton `organization_settings` and organization/employer/department/employment authorization/config scopes.
 - PostgreSQL `outbox_jobs`, lease/fencing, retry/dead-letter behavior, and `ScheduleOfficeWorker`.
-- Redis auth token/revocation/limiter services, report Pub/Sub/transport, and required import/report producers.
+- PostgreSQL auth versions, session revocation and atomic security buckets, fenced import producers/consumers, and synchronous report exports.
 - Worker monitor, heartbeats, durable job ledger, idempotency, and negative tests proving workspace rejection/non-exposure.
 - Historical ADRs, migration evidence, fixtures, and tracked backups unless separately approved for deletion.
 
@@ -36,14 +36,16 @@ schedule lifecycle
   -> ScheduleOfficeWorker
   -> schedule publication/evidence
 
-report/import APIs
-  -> Redis transport + metadata/PubSub
-  -> external or future worker contract
+report APIs
+  -> synchronous XLSX response
 
-Redis
-  -> auth token/revocation/limiters
-  -> report/import transport
-  -> monitor/heartbeat signals
+import APIs
+  -> encrypted replay reference + PostgreSQL outbox/ledger
+  -> fenced import worker + committed checkpoints
+
+PostgreSQL typed runtime state
+  -> auth versions/reset verifiers/security buckets
+  -> durable jobs and expiring worker heartbeats
 ```
 
 ## Vertical tasks
@@ -55,7 +57,7 @@ Redis
 - Inventory tracked active, historical, generated, and untracked workspace references.
 - Classify each match: remove, rewrite, preserve valid scope, preserve historical, or ignore technical `/workspace` mounts/WebSocket `ws`.
 
-Acceptance: inventory complete; queue/Redis not marked removable merely because workspaces are gone.
+Acceptance: inventory complete; durable async infrastructure is not marked removable merely because workspaces are gone. Retired transport is governed by ADR-0006, not this preservation rule.
 
 Checkpoint: review classification before edits.
 
@@ -81,14 +83,14 @@ Acceptance: no active client workspace selector/header/query/JWT/storage contrac
 
 - Prove call sites for `apiserver/internal/queue.Worker`.
 - Remove it only if repository/build/CI checks prove no runtime or external contract depends on it; update tests/docs together.
-- Do not remove `outbox.go`, `ScheduleOfficeWorker`, Redis client/keys, report/import producers, or monitor contracts.
-- Treat absent Redis consumers as a separate behavior migration, not workspace cleanup.
+- Preserve current `outbox.go`, `ScheduleOfficeWorker`, import workers and monitor contracts.
+- The old transport preservation requirement was superseded by ADR-0006; do not restore removed clients, keys or report workers.
 
 Acceptance: no dead generic queue code, or explicit evidence explains why it remains.
 
 ### T4 — Documentation and config cleanup
 
-- Rewrite `docs/operations/background-worker-runner.md` to current Go/PostgreSQL/Redis behavior, or clearly mark obsolete material historical.
+- Rewrite `docs/operations/background-worker-runner.md` to current Go/PostgreSQL behavior, or clearly mark obsolete material historical.
 - Update `docs/features/ot-claim-workflow.md` to flat routes.
 - Replace workspace-configured timezone wording in `docs/features/time-tracking-refactor-phase-1.md` with organization settings.
 - Remove obsolete `.coveragerc` path only after proving migration script is absent/unused.
@@ -112,7 +114,7 @@ Run focused checks, then full gates:
 - Schema/migration contract and disposable DB checks.
 - Outbox claim/lease/retry/dead-letter/fencing tests.
 - Schedule worker tests.
-- Report/import/Redis transport, auth revocation, login limiter, and rate-limit tests.
+- Synchronous report, PostgreSQL import recovery, auth revocation, login limiter and rate-limit tests.
 - Monitor tests and security audit.
 - Active-source grep with documented allowlist.
 - `leedevkit test api`
@@ -125,17 +127,17 @@ Inspect per-phase logs. Do not rely on trailing green summary.
 | Dimension | Required protection |
 |---|---|
 | Changed behavior | Workspace selectors/routes disappear; flat routes and singleton organization remain usable. |
-| Existing behavior | RBAC, organization config, schedule publication, report export, Redis auth services remain. |
+| Existing behavior | RBAC, organization config, schedule publication, report export, PostgreSQL auth services remain. |
 | Boundaries | Old route, forged selector, stale DB, duplicate org row, valid scoped config. |
 | State | Fresh DB, stale/partial markers, active/expired lease, completed/dead-letter job. |
-| Failures | Redis outage, publisher failure, lease loss, retry exhaustion, migration failure. |
+| Failures | PostgreSQL unavailability, worker failure, lease loss, retry exhaustion, migration failure. |
 | Security | No client scope selection; fail-closed; no PII/secrets in job docs/payloads/logs. |
 | Compatibility | Historical evidence preserved; active consumers updated together; no old-schema upgrade assumed. |
 | Operations | Heartbeats, monitor freshness, queue recovery, migration recovery messages. |
 
 ## Non-goals
 
-- Do not remove PostgreSQL outbox, Redis, schedule/report worker semantics, retries, leases, heartbeats, or dead-letter handling.
+- Do not remove current PostgreSQL outbox, schedule/import worker semantics, retries, leases, heartbeats or dead-letter handling. This does not preserve retired report delivery.
 - Do not remove organization/employer/department/employment scope.
 - Do not rewrite Git history or silently delete backups/historical fixtures.
 - Do not modify `.leedevkit/`.
@@ -750,7 +752,7 @@ ids.UserID
 
 1. Add minimal `UserID` parse/string/UUID conversion behavior only if current callers need it; test valid, malformed, zero, and round-trip values.
 2. Change `auth.GenerateToken`, `GenerateTokenWithTimes`, and `VerifyToken` to use `ids.UserID` internally. Keep JWT subject UUID string and existing errors/lifetimes.
-3. Change HTTP context storage, `UserIDFromContext`, and `WithUserIDForTest` to `ids.UserID`. Keep request IDs and SQL/Redis adapter values as UUID where they are infrastructure contracts.
+3. Change HTTP context storage, `UserIDFromContext`, and `WithUserIDForTest` to `ids.UserID`. Keep request IDs and SQL adapter values as UUID where they are infrastructure contracts.
 
 **Acceptance:** authenticated context returns typed `ids.UserID`; malformed/expired/revoked tokens retain 401 behavior; JWT output and revocation keys remain unchanged.
 

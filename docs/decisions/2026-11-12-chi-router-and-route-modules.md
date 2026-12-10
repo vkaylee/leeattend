@@ -17,7 +17,7 @@ LeeAttend handlers and middleware already use `net/http` types. The migration mu
 
 Use `github.com/go-chi/chi/v5` as HTTP router and split route registration into small domain-owned modules. Keep `http.Handler`, `http.HandlerFunc`, and existing middleware contracts. Use chi route groups for public, authenticated, and system scopes. Add a narrow adapter that copies chi route parameters into Go `Request.PathValue` so existing handlers and tests remain unchanged.
 
-Route modules own registration only. Dependency construction remains outside route modules and is passed through a typed dependency boundary. Route modules must not open database/Redis connections or construct services.
+Route modules own registration only. Dependency construction remains outside route modules and is passed through a typed dependency boundary. Route modules must not open datastore connections or construct services.
 
 ## Alternatives
 

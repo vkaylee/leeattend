@@ -11,7 +11,7 @@
 | 🟡 Medium | REC-003 | Add data retention policy | Medium | Medium |
 | 🟡 Medium | REC-004 | Enforce OT daily/monthly limits | Medium | Medium |
 | 🟡 Medium | REC-005 | Add HTTPS enforcement | Low | Medium |
-| 🟢 Low | REC-006 | Add Redis TLS | Low | Low |
+| Historical | REC-006 | Retired transport TLS finding — superseded by ADR-0006 | N/A | N/A |
 | 🟢 Low | REC-007 | Improve secret management | Medium | Medium |
 | 🟢 Low | REC-008 | Add employee data deletion workflow | Medium | Low |
 
@@ -47,12 +47,7 @@
 
 **Finding**: No rate limiting on authentication endpoints (SEC-004)
 
-**Recommendation**:
-1. Add `tower::limit::RateLimit` middleware on `/auth/login` and `/auth/register`
-2. Limits: 5 login attempts per minute per IP, 10 registrations per hour per IP
-3. Use Redis for distributed rate limiting across instances
-
-**Effort**: 1 day | **Risk reduction**: High (prevents brute-force attacks)
+**Disposition**: The old middleware/threshold/transport proposal is superseded by [ADR-0006](../decisions/0006-postgres-runtime-state.md). Current Go authentication uses PostgreSQL atomic login buckets/lockouts and HTTP limits, with HMAC identifiers and fail-closed service-unavailable errors. Do not add the former Rust middleware or introduce another limiter datastore. Current verification evidence and live limitations remain in the migration record.
 
 ---
 
@@ -103,14 +98,7 @@
 
 ## REC-006: Redis TLS (Low Priority)
 
-**Finding**: Redis connection without TLS in dev mode
-
-**Recommendation**:
-1. Enable TLS for Redis in production deployments
-2. Use `rediss://` scheme with certificate verification
-3. Dev mode can remain unencrypted for simplicity
-
-**Effort**: 0.5 days | **Risk reduction**: Low
+**Historical finding**: The retired Redis connection lacked TLS in dev mode. Superseded by [ADR-0006](../decisions/0006-postgres-runtime-state.md); Redis is no longer a runtime dependency. No transport TLS setup is pending for it. PostgreSQL and client-facing TLS obligations remain governed by current deployment/encryption policy.
 
 ---
 
@@ -153,7 +141,7 @@
 ### Phase 3 (Medium-term — 1 month)
 - REC-003: Data retention policy
 - REC-007: Secret management migration
-- REC-006: Redis TLS
+- REC-006: Superseded; no new infrastructure work (ADR-0006)
 
 ### Phase 4 (Long-term)
 - REC-008: Employee data deletion workflow

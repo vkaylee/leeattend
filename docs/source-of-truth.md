@@ -7,7 +7,7 @@ Use one canonical document per concern. If docs conflict with code, code and mig
 | Runtime architecture | [`architecture/system-architecture.md`](architecture/system-architecture.md) |
 | Repository/component map | [`architecture/codebase-summary.md`](architecture/codebase-summary.md) |
 | Database schema | [`architecture/database-architecture.md`](architecture/database-architecture.md) and `apiserver/migrations/` |
-| HTTP/WebSocket API | [`api/api-reference.md`](api/api-reference.md) and generated API types |
+| HTTP/SSE API | [`api/api-reference.md`](api/api-reference.md), `apiserver/openapi.yaml` and generated API types |
 | Deployment | [`operations/deployment-guide.md`](operations/deployment-guide.md), [`operations/standalone-deployment.md`](operations/standalone-deployment.md) |
 | Backup/restore | [`operations/standalone-backup-restore.md`](operations/standalone-backup-restore.md) |
 | Worker/reliability | [`operations/background-worker-runner.md`](operations/background-worker-runner.md), [`operations/infra-job-reliability-runbook.md`](operations/infra-job-reliability-runbook.md) |

@@ -5,7 +5,7 @@ Read [`ai-context.md`](ai-context.md) first for compact agent context. Use [`sou
 ## Technical
 
 - [`architecture/`](architecture/): runtime, database, and codebase structure.
-- [`api/`](api/): REST/WebSocket contracts and API migration notes.
+- [`api/`](api/): REST/SSE contracts and API migration notes.
 - [`operations/`](operations/): deployment, backup, worker, infrastructure, and operational runbooks.
 - [`development/`](development/): coding, UI, testing, and compliance standards.
 - [`decisions/`](decisions/): accepted/proposed architecture decisions.

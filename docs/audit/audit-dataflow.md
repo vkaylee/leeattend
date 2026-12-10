@@ -124,7 +124,7 @@ Attendance summaries + salary components
 | Payroll data | PostgreSQL (`payslips`, `payslip_segments`) | At-rest (host-dependent) | Permanent |
 | JWT tokens | Client-side (browser) | Signed (HS256) | Configurable expiry |
 | Agent local cache | SQLite (agent-main) | None | Until sync |
-| Redis cache | In-memory | None | Ephemeral |
+| Runtime security/job metadata | PostgreSQL typed state and durable outbox | HMAC identifiers; minimized metadata | Expiry/retention per ADR-0006 |
 
 ## External Integrations
 
@@ -132,7 +132,6 @@ Attendance summaries + salary components
 |---|---|---|
 | ZKTeco devices | TCP/UDP (rustzk) | Attendance event metadata |
 | PostgreSQL | TCP (native protocol) | All application data |
-| Redis | TCP | Job queue, presence, cache |
 | Browser clients | HTTPS/WSS | API responses, real-time updates |
 
 ## Data Boundaries
@@ -144,7 +143,7 @@ Attendance summaries + salary components
 │  ┌────────────────────┐                 │
 │  │ API Server         │ ← All business  │
 │  │ PostgreSQL         │   logic and data│
-│  │ Redis              │   processing    │
+│  │ Durable outbox     │   processing    │
 │  └────────────────────┘                 │
 │                                          │
 └──────────┬──────────────────────────────┘
