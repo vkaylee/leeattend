@@ -106,9 +106,9 @@ export function WorkPolicyMembershipsPanel({
       ) : null}
 
       {isLoading ? (
-        <p className="text-xs text-slate-400">{t("common.loading", "Loading...")}</p>
+        <Typography align={null} as="p" className="text-xs text-slate-400 dark:text-slate-400" variant={null}>{t("common.loading", "Loading...")}</Typography>
       ) : memberships.length === 0 ? (
-        <p className="text-xs italic text-slate-400">{t("payroll.work_policies.no_memberships", "No relationships assigned to this group yet.")}</p>
+        <Typography align={null} as="p" className="text-xs italic text-slate-400 dark:text-slate-400" variant={null}>{t("payroll.work_policies.no_memberships", "No relationships assigned to this group yet.")}</Typography>
       ) : (
         <div className="divide-y divide-slate-100 rounded-xl border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
           {memberships.map((m) => (

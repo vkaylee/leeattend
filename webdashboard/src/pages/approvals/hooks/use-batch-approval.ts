@@ -55,22 +55,23 @@ export function useBatchApproval(): UseBatchApprovalReturn {
     action: "approve" | "reject",
     reason?: string
   ): Promise<void> => {
+    const status = action === "approve" ? "approved" : "rejected";
     switch (item.type) {
       case "leave":
         await approveLeaveRequest(item.id, {
-          status: action === "approve" ? "approved" : "rejected",
+          status,
         });
         break;
 
       case "adjustment":
         await approveAttendanceAdjustment(item.id, {
-          status: action === "approve" ? "approved" : "rejected",
+          status,
         });
         break;
 
       case "shift_swap":
         await approveShiftSwap(item.id, {
-          status: action === "approve" ? "approved" : "rejected",
+          status,
         });
         break;
 
@@ -82,7 +83,7 @@ export function useBatchApproval(): UseBatchApprovalReturn {
         await approveOt(item.requester.id, {
           date: item.targetDate,
           approved_minutes: action === "approve" ? minutes : 0,
-          status: action === "approve" ? "approved" : "rejected",
+          status,
           manager_note: reason,
         });
         break;

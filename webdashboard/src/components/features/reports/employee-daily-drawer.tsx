@@ -98,6 +98,10 @@ function DrawerMetric({ icon, isLoading, label, shortLabel, tone, value }: Drawe
     );
 }
 
+function getEmployerLabel(employers: NonNullable<EmployeeDailyDrawerHeaderProps["employers"]>, selectedEmployerId: string, fallback: string) {
+    return employers.find(e => e.employerId === selectedEmployerId)?.employerName ?? fallback;
+}
+
 function EmployeeDailyDrawerHeader({
     viewMode,
     setViewMode,
@@ -128,7 +132,7 @@ function EmployeeDailyDrawerHeader({
                             >
                                 <span className="flex min-w-0 items-center gap-1.5">
                                     <Briefcase aria-hidden="true" className="shrink-0 text-primary-500" size={14} />
-                                    <span className="truncate">{employers.find(e => e.employerId === selectedEmployerId)?.employerName ?? t("common.employer")}</span>
+                                    <span className="truncate">{getEmployerLabel(employers, selectedEmployerId, t("common.employer"))}</span>
                                 </span>
                                 <ChevronDown aria-hidden="true" className="shrink-0 opacity-50" size={14} />
                             </Button>

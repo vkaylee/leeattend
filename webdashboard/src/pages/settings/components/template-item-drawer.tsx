@@ -80,7 +80,7 @@ function ItemFormFields({ form, memberOptions, onFormChange, t }: ItemFormFields
           <select
             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm"
             id="item-category"
-            onChange={(event) => { onFormChange((previous) => ({ ...previous, category: event.target.value as ChecklistCategory })); }}
+            onChange={(event) => { onFormChange((previous) => ({ ...previous, category: event.target.value })); }}
             value={form.category}
           >
             <option value="hr_admin">{t("settings.lifecycle.template.category_hr_admin", { defaultValue: "HR Admin" })}</option>
@@ -98,7 +98,7 @@ function ItemFormFields({ form, memberOptions, onFormChange, t }: ItemFormFields
           <select
             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm"
             id="item-assignee-type"
-            onChange={(event) => { onFormChange((previous) => ({ ...previous, assigneeType: event.target.value as ChecklistAssigneeType })); }}
+            onChange={(event) => { onFormChange((previous) => ({ ...previous, assigneeType: event.target.value })); }}
             value={form.assigneeType}
           >
             <option value="hr_manager">{t("settings.lifecycle.template.assignee_hr_manager", { defaultValue: "HR Manager" })}</option>

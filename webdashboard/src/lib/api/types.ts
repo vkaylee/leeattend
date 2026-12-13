@@ -8,6 +8,10 @@ import type { components } from "@/types/api-generated";
 export type Department = components["schemas"]["Department"];
 export type EmployeeProfile = components["schemas"]["EmployeeProfile"];
 export type Employment = components["schemas"]["Employment"];
+// Go encodes a nil attachment slice as JSON null.
+export type LeaveRequest = Omit<components["schemas"]["LeaveRequest"], "attachment_file_ids"> & {
+  attachment_file_ids: string[] | null;
+};
 export type Shift = components["schemas"]["Shift"];
 export type WorkerHeartbeat = components["schemas"]["WorkerHeartbeat"];
 export type WorkingPatternDetailRequest = components["schemas"]["WorkingPatternDetailRequest"];

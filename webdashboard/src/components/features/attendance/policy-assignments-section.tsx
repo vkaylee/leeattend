@@ -44,7 +44,7 @@ export function PolicyAssignmentsSection({ options: _options = {} }: { options?:
       {isLoading ? (
         <Skeleton className="h-24 w-full rounded-xl" />
       ) : groups.length === 0 ? (
-        <p className="text-xs italic text-slate-400">{t("payroll.work_policies.empty_groups", "No work policy groups configured.")}</p>
+        <Typography className="text-xs leading-4 italic text-slate-400 dark:text-inherit [&:not(:first-child)]:mt-0" variant="p">{t("payroll.work_policies.empty_groups", "No work policy groups configured.")}</Typography>
       ) : (
         <div className="divide-y divide-slate-100 rounded-xl border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
           {groups.map((g) => (

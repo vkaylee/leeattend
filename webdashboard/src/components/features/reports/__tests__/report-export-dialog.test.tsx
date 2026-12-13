@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
+import { Typography } from "@/components/ui/typography";
 import { exportAttendanceReport } from "@/lib/api/attendance-monitoring";
 
 import ReportExportDialog from "../report-export-dialog";
@@ -13,7 +14,7 @@ vi.mock("@/lib/api/attendance-monitoring", () => ({
 
 vi.mock("@/components/ui/modal", () => ({
   default: ({ isOpen, title, children, testId }: { isOpen?: boolean; title?: React.ReactNode; children?: React.ReactNode; testId?: string }) =>
-    isOpen ? <div data-testid={testId ?? "modal"}><h2>{title}</h2>{children}</div> : null,
+    isOpen ? <div data-testid={testId ?? "modal"}><Typography variant="h2">{title}</Typography>{children}</div> : null,
 }));
 
 describe("ReportExportDialog", () => {

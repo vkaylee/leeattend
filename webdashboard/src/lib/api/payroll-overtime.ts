@@ -45,7 +45,7 @@ export interface OvertimePolicyDetail {
 }
 
 export async function fetchOvertimePolicies(): Promise<OvertimePolicyV2[]> {
-  const { data: resData } = await client.GET<{ data: OvertimePolicyV2[] }>("/api/v1/overtime/policies");
+  const { data: resData } = await client.GET<{ data?: OvertimePolicyV2[] | null } | null>("/api/v1/overtime/policies");
   return resData?.data ?? [];
 }
 

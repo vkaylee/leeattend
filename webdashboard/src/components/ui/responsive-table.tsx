@@ -131,6 +131,60 @@ function DefaultSkeletonCard() {
   );
 }
 
+function renderSkeletonCards(count: number, keyPrefix: string, renderSkeletonCard?: () => React.ReactNode) {
+  return Array.from({ length: count }).map((_, i) => (
+    <React.Fragment key={`${keyPrefix}-${i}`}>
+      {renderSkeletonCard ? renderSkeletonCard() : <DefaultSkeletonCard />}
+    </React.Fragment>
+  ));
+}
+
+function renderMobileEmptyState<T>(emptyState: ResponsiveTableBase<T>["emptyState"], fallbackTitle: () => string) {
+  return (
+    <EmptyState
+      action={emptyState?.action}
+      className="rounded-[2rem] mx-2"
+      description={emptyState?.description}
+      icon={emptyState?.icon ?? <Inbox className="h-10 w-10" />}
+      title={emptyState?.title ?? fallbackTitle()}
+    />
+  );
+}
+
+function renderDataCards<T>({ data, getCardKey, renderCard }: ResponsiveTableBase<T>) {
+  return data.map((item, index) => (
+    <React.Fragment key={getCardKey?.(item, index) ?? `card-${index}`}>
+      {renderCard(item, index)}
+    </React.Fragment>
+  ));
+}
+
+function renderMobileCards<T>(
+  props: ResponsiveTableBase<T>,
+  mobile: string,
+  skeletonCount: number,
+  fallbackTitle: () => string,
+) {
+  const { data, emptyState, isLoading, mobileFooter, renderSkeletonCard } = props;
+  const hasData = data.length > 0;
+
+  return (
+    <div className={cn(mobile, "space-y-4 pb-4")}>
+      {isLoading && !data.length ? (
+        <>{renderSkeletonCards(skeletonCount, "skel", renderSkeletonCard)}</>
+      ) : null}
+      {!isLoading && !hasData ? renderMobileEmptyState(emptyState, fallbackTitle) : null}
+      {hasData ? renderDataCards(props) : null}
+      {isLoading && hasData ? (
+        <div className="space-y-4">
+          {renderSkeletonCards(2, "more-skel", renderSkeletonCard)}
+        </div>
+      ) : null}
+      {mobileFooter}
+    </div>
+  );
+}
+
 // ── Component ──────────────────────────────────────────────────────
 
 export default function ResponsiveTable<T>(
@@ -138,20 +192,13 @@ export default function ResponsiveTable<T>(
 ) {
   const {
     data,
-    getCardKey,
-    renderCard,
     isLoading = false,
     breakpoint: bp = "lg",
     emptyState,
-    mobileFooter,
     skeletonCount = 5,
-    renderSkeletonCard,
   } = props;
   const { t } = useTranslation();
   const { desktop, mobile } = BP[bp];
-
-  const hasData = data.length > 0;
-  const showEmpty = !isLoading && data.length === 0;
 
   // Determine mode: SmartTable or custom desktop renderer
   const isSmartMode = "columns" in props && props.columns;
@@ -191,50 +238,8 @@ export default function ResponsiveTable<T>(
   );
 
   // ── Mobile: Card List ────────────────────────────────────────────
-  const mobileCards = (
-    <div className={cn(mobile, "space-y-4 pb-4")}>
-      {/* Loading skeleton */}
-      {isLoading && !data.length ? (
-        <>
-          {Array.from({ length: skeletonCount }).map((_, i) => (
-            <React.Fragment key={`skel-${i}`}>
-              {renderSkeletonCard ? renderSkeletonCard() : <DefaultSkeletonCard />}
-            </React.Fragment>
-          ))}
-        </>
-      ) : null}
-
-      {/* Empty state */}
-      {showEmpty ? (
-        <EmptyState
-          action={emptyState?.action}
-          className="rounded-[2rem] mx-2"
-          description={emptyState?.description}
-          icon={emptyState?.icon ?? <Inbox className="h-10 w-10" />}
-          title={emptyState?.title ?? t("attendance_logs.messages.no_data", "No data")}
-        />
-      ) : null}
-
-      {/* Data cards */}
-      {hasData ? data.map((item, index) => (
-        <React.Fragment key={getCardKey?.(item, index) ?? `card-${index}`}>
-          {renderCard(item, index)}
-        </React.Fragment>
-      )) : null}
-
-      {/* Loading overlay when fetching more (pagination/infinite scroll) */}
-      {isLoading && data.length > 0 ? (
-        <div className="space-y-4">
-          {Array.from({ length: 2 }).map((_, i) => (
-            <React.Fragment key={`more-skel-${i}`}>
-              {renderSkeletonCard ? renderSkeletonCard() : <DefaultSkeletonCard />}
-            </React.Fragment>
-          ))}
-        </div>
-      ) : null}
-
-      {mobileFooter}
-    </div>
+  const mobileCards = renderMobileCards(props, mobile, skeletonCount, () =>
+    t("attendance_logs.messages.no_data", "No data"),
   );
 
   return (

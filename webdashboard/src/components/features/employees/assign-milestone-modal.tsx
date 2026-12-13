@@ -49,6 +49,34 @@ function WarningAlert({ warning, title }: WarningProps) {
   );
 }
 
+function getSuggestedEndDate(
+  definition: EmploymentPhaseDefinition | undefined,
+  startDateValue: string,
+  currentEndDate: string,
+): string {
+  if (!definition?.rule_config?.duration_days || !startDateValue) return currentEndDate;
+  const startDate = new Date(startDateValue);
+  startDate.setDate(startDate.getDate() + definition.rule_config.duration_days);
+  return startDate.toISOString().split("T")[0];
+}
+
+function getContractBoundsWarning(
+  contracts: EmployeeContract[],
+  startDate: string,
+  endDate: string,
+  t: (key: string) => string,
+): string | null {
+  if (!startDate || !endDate || contracts.length === 0) {
+    return contracts.length === 0 ? t("employees.phases.no_contracts_warning") : null;
+  }
+  const minStart = Math.min(...contracts.map((c) => new Date(c.start_date).getTime()));
+  const maxEnd = Math.max(...contracts.map((c) => (c.end_date ? new Date(c.end_date).getTime() : Infinity)));
+  if (new Date(startDate).getTime() < minStart || new Date(endDate).getTime() > maxEnd) {
+    return t("employees.phases.out_of_bounds_warning");
+  }
+  return null;
+}
+
 export default function AssignMilestoneModal({
   isOpen,
   onClose,employeeId,
@@ -81,22 +109,10 @@ export default function AssignMilestoneModal({
     },
   });
 
-  const isOutOfContractBounds = useMemo(() => {
-    if (!assignData.start_date || !assignData.end_date || contracts.length === 0) {
-      return contracts.length === 0 ? t("employees.phases.no_contracts_warning") : null;
-    }
-    const startDates = contracts.map((c) => new Date(c.start_date).getTime());
-    const endDates = contracts.map((c) => (c.end_date ? new Date(c.end_date).getTime() : Infinity));
-    const minStart = Math.min(...startDates);
-    const maxEnd = Math.max(...endDates);
-    const phaseStart = new Date(assignData.start_date).getTime();
-    const phaseEnd = new Date(assignData.end_date).getTime();
-
-    if (phaseStart < minStart || phaseEnd > maxEnd) {
-      return t("employees.phases.out_of_bounds_warning");
-    }
-    return null;
-  }, [assignData.start_date, assignData.end_date, contracts, t]);
+  const isOutOfContractBounds = useMemo(
+    () => getContractBoundsWarning(contracts, assignData.start_date, assignData.end_date, t),
+    [assignData.start_date, assignData.end_date, contracts, t],
+  );
 
   const handleAssignSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
@@ -110,13 +126,7 @@ export default function AssignMilestoneModal({
   const handlePhaseChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newPhaseId = e.target.value;
     const def = definitions?.find((d) => d.id === newPhaseId);
-    let newEndDate = assignData.end_date;
-
-    if (def?.rule_config?.duration_days && assignData.start_date) {
-      const startDate = new Date(assignData.start_date);
-      startDate.setDate(startDate.getDate() + def.rule_config.duration_days);
-      newEndDate = startDate.toISOString().split("T")[0];
-    }
+    const newEndDate = getSuggestedEndDate(def, assignData.start_date, assignData.end_date);
 
     setAssignData({ ...assignData, phase_definition_id: newPhaseId, end_date: newEndDate });
   };
@@ -124,13 +134,7 @@ export default function AssignMilestoneModal({
   const handleStartDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newStartDate = e.target.value;
     const def = definitions?.find((d) => d.id === assignData.phase_definition_id);
-    let newEndDate = assignData.end_date;
-
-    if (def?.rule_config?.duration_days && newStartDate) {
-      const startDate = new Date(newStartDate);
-      startDate.setDate(startDate.getDate() + def.rule_config.duration_days);
-      newEndDate = startDate.toISOString().split("T")[0];
-    }
+    const newEndDate = getSuggestedEndDate(def, newStartDate, assignData.end_date);
 
     setAssignData({ ...assignData, start_date: newStartDate, end_date: newEndDate });
   };

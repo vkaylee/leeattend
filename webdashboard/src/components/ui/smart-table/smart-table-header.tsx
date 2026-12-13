@@ -30,6 +30,23 @@ interface SmartTableHeaderCellProps<T> {
   header: Header<T, unknown>;
 }
 
+function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
+  const sortIcon = {
+    asc: <ChevronUp className="h-3 w-3 text-primary-500" />,
+    desc: <ChevronDown className="h-3 w-3 text-primary-500" />,
+  }[header.column.getIsSorted() as string] ?? null;
+  if (header.isPlaceholder) return null;
+  if (header.column.getCanSort()) {
+    return (
+      <button className="flex items-center gap-1.5 cursor-pointer font-bold uppercase tracking-widest text-[10px] text-slate-500 dark:text-slate-400 bg-transparent border-none p-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded" onClick={header.column.getToggleSortingHandler()} type="button">
+        {flexRender(header.column.columnDef.header, header.getContext())}
+        {sortIcon}
+      </button>
+    );
+  }
+  return <div className="flex items-center gap-1.5">{flexRender(header.column.columnDef.header, header.getContext())}</div>;
+}
+
 function SmartTableHeaderCell<T>({
   density,
   getPinStyles,
@@ -39,10 +56,6 @@ function SmartTableHeaderCell<T>({
   const isLastPinnedLeft = isPinned === "left" && header.column.getIsLastColumn("left");
   const isFirstPinnedRight = isPinned === "right" && header.column.getIsFirstColumn("right");
   const meta = header.column.columnDef.meta;
-  const sortIcon = {
-    asc: <ChevronUp className="h-3 w-3 text-primary-500" />,
-    desc: <ChevronDown className="h-3 w-3 text-primary-500" />,
-  }[header.column.getIsSorted() as string] ?? null;
 
   return (
     <th
@@ -60,20 +73,7 @@ function SmartTableHeaderCell<T>({
         ...getPinStyles(header.column),
       }}
     >
-      {header.isPlaceholder ? null : header.column.getCanSort() ? (
-        <button
-          className="flex items-center gap-1.5 cursor-pointer font-bold uppercase tracking-widest text-[10px] text-slate-500 dark:text-slate-400 bg-transparent border-none p-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded"
-          onClick={header.column.getToggleSortingHandler()}
-          type="button"
-        >
-          {flexRender(header.column.columnDef.header, header.getContext())}
-          {sortIcon}
-        </button>
-      ) : (
-        <div className="flex items-center gap-1.5">
-          {flexRender(header.column.columnDef.header, header.getContext())}
-        </div>
-      )}
+      <HeaderContent header={header} />
 
       {header.column.getCanResize() && (
         /* eslint-disable-next-line jsx-a11y/no-static-element-interactions */

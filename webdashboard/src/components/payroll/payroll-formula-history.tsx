@@ -9,6 +9,10 @@ import { ApiError } from "@/lib/api/errors";
 import { createPayrollFormulaVersion, fetchPayrollFormulaVersions, publishPayrollFormulaRule, retirePayrollFormulaRule } from "@/lib/api/payroll";
 import { payrollKeys } from "@/lib/query-keys";
 
+function isConflictError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
 export function PayrollFormulaHistory({ ruleId }: { ruleId: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -30,8 +34,8 @@ export function PayrollFormulaHistory({ ruleId }: { ruleId: string }) {
     mutationFn: ({ action }: { action: "publish" | "retire" }) => action === "publish" ? publishPayrollFormulaRule(ruleId) : retirePayrollFormulaRule(ruleId),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: payrollKeys.formulaVersions(ruleId) }); },
   });
-  const isConflict = createMutation.error instanceof ApiError && createMutation.error.status === 409;
-  const actionConflict = actionMutation.error instanceof ApiError && actionMutation.error.status === 409;
+  const isConflict = isConflictError(createMutation.error);
+  const actionConflict = isConflictError(actionMutation.error);
 
   if (isLoading) return <div className="p-4 text-sm text-slate-500">{t("common.loading")}</div>;
   if (isError) return <div className="p-4 text-sm text-red-600">{t("common.error")}</div>;

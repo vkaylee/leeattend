@@ -48,13 +48,21 @@ export async function assignShift(
   });
 }
 
-export const fetchSchedules = async (
-  startDate: string,
-  endDate: string,
-  employmentIds?: string[],
-  coverage: "all" | "missing" | "complete" = "all",
-  view?: "official",
-): Promise<EmployeeSchedule[]> => {
+export interface FetchSchedulesOptions {
+  coverage?: "all" | "missing" | "complete";
+  employmentIds?: string[];
+  endDate: string;
+  startDate: string;
+  view?: "official";
+}
+
+export const fetchSchedules = async ({
+  startDate,
+  endDate,
+  employmentIds,
+  coverage = "all",
+  view,
+}: FetchSchedulesOptions): Promise<EmployeeSchedule[]> => {
   const { data } = await client.GET<PaginatedResponse<EmployeeSchedule>>("/api/v1/schedules", {
     params: {
       query: {

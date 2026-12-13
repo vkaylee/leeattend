@@ -8,6 +8,11 @@ import type { AssignmentItemProps } from "./types";
 
 import { TargetScopeDisplay } from "./target-scope-display";
 
+function getAssigneeName(assignment: AssignmentItemProps["assignment"], assignees: AssignmentItemProps["assignees"], fallback: string) {
+  const assignee = assignees.find((member) => member.user_id === assignment.assignee_user_id);
+  return assignee?.full_name ?? assignee?.email ?? fallback;
+}
+
 export function AssignmentItem({
   assignment,
   assignmentType,
@@ -35,8 +40,7 @@ export function AssignmentItem({
       }
     : null;
 
-  const assignee = assignees.find((member) => member.user_id === assignment.assignee_user_id);
-  const assigneeName = assignee?.full_name ?? assignee?.email ?? t("behalf_assignments.unknown_user");
+  const assigneeName = getAssigneeName(assignment, assignees, t("behalf_assignments.unknown_user"));
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 flex items-center justify-between shadow-sm hover:shadow-md transition-all duration-200">

@@ -32,9 +32,7 @@ function toMetricsInput(interval: ShiftTimelinePreviewProps["intervals"][number]
 
 export function ShiftTimelinePreview({ intervals }: ShiftTimelinePreviewProps) {
   const { t } = useTranslation();
-  const first = intervals[0];
-
-  if (!first) {
+  if (!intervals.at(0)) {
     return (
       <div className="bg-slate-50 dark:bg-slate-800 p-8 rounded-[32px] border border-slate-100 dark:border-slate-700/80 text-center text-slate-400">
         {t("work_segments.intervals.no_intervals", "Chưa có khoảng làm việc")}

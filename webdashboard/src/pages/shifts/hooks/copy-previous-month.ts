@@ -28,8 +28,7 @@ export async function copyPreviousMonth({
   const prevEndStr = format(endOfMonth(prevMonth), "yyyy-MM-dd");
 
   try {
-    const prevSchedules = await fetchSchedules(prevStartStr,
-    prevEndStr,);
+    const prevSchedules = await fetchSchedules({ startDate: prevStartStr, endDate: prevEndStr });
     // ponytail: Bulk roster accepts one shift per day; support multi-shift payload before copying these days.
     const hasMultiShiftRoster = prevSchedules.some(({ schedules }) => {
       const workDates = new Set<string>();

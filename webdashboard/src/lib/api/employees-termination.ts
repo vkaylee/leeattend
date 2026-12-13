@@ -45,6 +45,13 @@ export interface TerminationJobStatus {
   status: "pending" | "processing" | "completed" | "failed";
 }
 
+function validateTerminationJobResult(result: unknown): void {
+  if (result === null) return;
+  if (typeof result !== "object" || Array.isArray(result)) throw new ApiError(502, "Invalid import job result");
+  const count = (result as Record<string, unknown>).success_count;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new ApiError(502, "Invalid import job result");
+}
+
 export async function fetchTerminationJobStatus(jobId: string): Promise<TerminationJobStatus> {
   const res = await apiFetch(`/api/v1/employee-import-jobs/${encodeURIComponent(jobId)}`);
   if (!res.ok) await ApiError.rejectResponse(res);
@@ -54,11 +61,7 @@ export async function fetchTerminationJobStatus(jobId: string): Promise<Terminat
   if (job.job_id !== jobId || !["pending", "processing", "completed", "failed"].includes(String(job.status))) {
     throw new ApiError(502, "Invalid import job response");
   }
-  if (job.result !== null) {
-    if (typeof job.result !== "object" || Array.isArray(job.result)) throw new ApiError(502, "Invalid import job result");
-    const count = (job.result as Record<string, unknown>).success_count;
-    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new ApiError(502, "Invalid import job result");
-  }
+  validateTerminationJobResult(job.result);
   if ((job.status === "completed") !== (job.result !== null)) throw new ApiError(502, "Invalid import job completion");
   return body as TerminationJobStatus;
 }

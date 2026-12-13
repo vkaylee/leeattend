@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ExportPhase } from "../report-export-dialog";
@@ -20,12 +20,15 @@ export function useExportDialog({ isOpen, startDate, endDate, reportType, employ
   const [phase, setPhase] = useState<ExportPhase>("idle");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(isOpen);
+
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
     if (isOpen) {
       setPhase("idle");
       setError(null);
     }
-  }, [isOpen]);
+  }
 
   const handleStartExport = async () => {
     setPhase("starting");

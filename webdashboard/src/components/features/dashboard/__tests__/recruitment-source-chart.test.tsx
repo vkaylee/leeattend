@@ -49,7 +49,10 @@ vi.mock("recharts", () => ({
     BarChart: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
         <div data-testid="bar-chart" {...props}>{children}</div>
     ),
-    Bar: (props: Record<string, unknown>) => <div data-testid="bar" {...props} />,
+    Bar: ({ shape, ...props }: { shape?: (props: { index: number }) => React.ReactNode; [key: string]: unknown }) => (
+        <div data-testid="bar" {...props}>{shape?.({ index: 0 })}{shape?.({ index: 1 })}{shape?.({ index: 2 })}</div>
+    ),
+    Rectangle: ({ fill }: { fill?: string }) => <div data-fill={fill} data-testid="rectangle" />,
     XAxis: (props: Record<string, unknown>) => <div data-testid="x-axis" {...props} />,
     YAxis: (props: Record<string, unknown>) => <div data-testid="y-axis" {...props} />,
     CartesianGrid: () => <div data-testid="cartesian-grid" />,
@@ -229,18 +232,19 @@ describe("RecruitmentSourceChart", () => {
         const { unmount } = renderWithProviders(<RecruitmentSourceChart />);
         fireEvent.click(screen.getByText("dashboard.hr.effective_ranking_tab"));
 
-        const cells = screen.getAllByTestId("cell");
-        expect(cells.length).toBeGreaterThan(0);
-        // Direct sources always map to #22c55e via colorByEntityWithKnown.
-        const directCells = cells.filter((c) => c.getAttribute("fill") === "#22c55e");
-        expect(directCells.length).toBeGreaterThan(0);
+        const rectangles = screen.getAllByTestId("rectangle");
+        expect(rectangles.map((item) => item.getAttribute("data-fill"))).toEqual(["#22c55e", "#3b82f6", "#f59e0b"]);
 
         unmount();
+        const data = fullMockData();
+        vi.mocked(dashboardHooks.useRecruitmentEffectiveness).mockReturnValue({
+            data: { ...data, by_source: [data.by_source[2], data.by_source[0], data.by_source[1]] },
+            isLoading: false,
+        } as unknown as ReturnType<typeof dashboardHooks.useRecruitmentEffectiveness>);
         renderWithProviders(<RecruitmentSourceChart />);
         fireEvent.click(screen.getByText("dashboard.hr.effective_ranking_tab"));
-        const cellsAfter = screen.getAllByTestId("cell");
-        const directCellsAfter = cellsAfter.filter((c) => c.getAttribute("fill") === "#22c55e");
-        expect(directCellsAfter.length).toBe(directCells.length);
+        expect(screen.getAllByTestId("rectangle").map((item) => item.getAttribute("data-fill")))
+            .toEqual(["#f59e0b", "#22c55e", "#3b82f6"]);
     });
 
     it("renders warning strip when warnings non-empty", () => {
@@ -306,6 +310,21 @@ describe("RecruitmentSourceChart", () => {
 
         const lastCall = mockHook.mock.calls[mockHook.mock.calls.length - 1][0];
         expect(lastCall?.comparison).toBe("previous_period");
+    });
+
+    it("keeps filter controls available on an error", () => {
+        vi.mocked(dashboardHooks.useRecruitmentEffectiveness).mockReturnValue({
+            data: undefined,
+            error: new Error("network failure"),
+            isLoading: false,
+        } as unknown as ReturnType<typeof dashboardHooks.useRecruitmentEffectiveness>);
+
+        renderWithProviders(<RecruitmentSourceChart />);
+
+        expect(screen.getByRole("alert")).toHaveTextContent("dashboard.connection_error");
+        expect(screen.getByLabelText("dashboard.hr.turnover_period")).toHaveValue("6m");
+        expect(screen.getByLabelText("dashboard.hr.effective_source_name_filter")).toBeInTheDocument();
+        expect(screen.queryByText("dashboard.hr.effective_overview_tab")).not.toBeInTheDocument();
     });
 
     it("handles undefined data (not loading) with empty state", () => {

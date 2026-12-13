@@ -84,21 +84,11 @@ const HEADER_CLASS = "px-4 py-2.5 text-[10px] font-bold text-slate-500 dark:text
  */
 const CELL_BASE = "overflow-visible whitespace-normal";
 
-/**
- * Builds the desktop column set for the daily attendance report.
- *
- * `isFirstInGroup` (used to mute repeated date/employee text) is derived from the
- * previous row in the sorted data, so it is passed in rather than read per-cell.
- */
-export function buildDailyReportColumns(
+function buildIdentityColumns(
   opts: DailyReportColumnsOptions,
   isFirstInGroup: (row: DailyAttendanceReport) => boolean,
 ): DailyReportColumn[] {
-  const {
-    t, formatDate, formatTime, hideEmployeeName, expandedDebugRows,
-    onToggleExpandRow, onApproveOt, onResolveUnscheduled, onConfirmClick,
-    onReprocessClick, adjustmentMap, confirmingRow, reprocessingRow,
-  } = opts;
+  const { t, formatDate, hideEmployeeName, expandedDebugRows, onToggleExpandRow } = opts;
 
   const columns: DailyReportColumn[] = [
     {
@@ -154,6 +144,20 @@ export function buildDailyReportColumns(
       ),
     });
   }
+
+  return columns;
+}
+
+/** Builds desktop columns, using positional grouping to mute repeated identity text. */
+export function buildDailyReportColumns(
+  opts: DailyReportColumnsOptions,
+  isFirstInGroup: (row: DailyAttendanceReport) => boolean,
+): DailyReportColumn[] {
+  const {
+    t, formatTime, onApproveOt, onResolveUnscheduled, onConfirmClick,
+    onReprocessClick, adjustmentMap, confirmingRow, reprocessingRow,
+  } = opts;
+  const columns = buildIdentityColumns(opts, isFirstInGroup);
 
   columns.push(
     {

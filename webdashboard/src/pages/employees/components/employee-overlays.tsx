@@ -23,26 +23,69 @@ interface EmployeeOverlaysProps {
   selectedDeptId: string;
   setSelectedDeptId: (id: string) => void;
 }
+function EmploymentOverlays({ activeEmploymentId, activeModal, departments, handleClose, onEmployeeRefresh, selectedDeptId, setSelectedDeptId }: EmployeeOverlaysProps & { handleClose: () => void }) {
+  return (
+    <>
+      <TransferOverlay activeModal={activeModal} departments={departments} handleClose={handleClose} onEmployeeRefresh={onEmployeeRefresh} selectedDeptId={selectedDeptId} setSelectedDeptId={setSelectedDeptId} />
+      <TerminationOverlay activeEmploymentId={activeEmploymentId} activeModal={activeModal} handleClose={handleClose} onEmployeeRefresh={onEmployeeRefresh} />
+      <RehireOverlay activeModal={activeModal} handleClose={handleClose} onEmployeeRefresh={onEmployeeRefresh} />
+    </>
+  );
+}
+
+type OverlayActionProps = Pick<EmployeeOverlaysProps, "activeModal" | "onEmployeeRefresh"> & { handleClose: () => void };
+
+function TransferOverlay({ activeModal, departments, handleClose, onEmployeeRefresh, selectedDeptId, setSelectedDeptId }: OverlayActionProps & Pick<EmployeeOverlaysProps, "departments" | "selectedDeptId" | "setSelectedDeptId">) {
+  const employee = activeModal?.type === "transfer" ? activeModal.employee : null;
+  return (
+    <Suspense fallback={<OverlayFallback />}>
+      <TransferEmployeeModal departments={departments}
+      employeeId={employee?.id ?? null}
+      isOpen={activeModal?.type === "transfer"}
+      onClose={handleClose}
+      onSuccess={onEmployeeRefresh}
+      selectedDeptId={selectedDeptId}
+      setSelectedDeptId={setSelectedDeptId} />
+    </Suspense>
+  );
+}
+
+function TerminationOverlay({ activeEmploymentId, activeModal, handleClose, onEmployeeRefresh }: OverlayActionProps & Pick<EmployeeOverlaysProps, "activeEmploymentId">) {
+  const employee = activeModal?.type === "terminate" ? activeModal.employee : null;
+  return (
+    <Suspense fallback={<OverlayFallback />}>
+      <TerminateEmployeeModal activeEmploymentId={activeEmploymentId ?? employee?.active_employment_id ?? null}
+      employeeId={employee?.id ?? null}
+      isOpen={activeModal?.type === "terminate"}
+      onClose={handleClose}
+      onSuccess={onEmployeeRefresh} />
+    </Suspense>
+  );
+}
+
+function RehireOverlay({ activeModal, handleClose, onEmployeeRefresh }: OverlayActionProps) {
+  const employee = activeModal?.type === "rehire" ? activeModal.employee : null;
+  return (
+    <Suspense fallback={<OverlayFallback />}>
+      <RehireEmployeeModal employeeId={employee?.id ?? null}
+      isOpen={activeModal?.type === "rehire"}
+      onClose={handleClose}
+      onSuccess={() => { onEmployeeRefresh?.(); }} />
+    </Suspense>
+  );
+}
+
 export function EmployeeOverlays(props: EmployeeOverlaysProps) {
   const { t } = useTranslation();
   const {
     activeModal,
     closeModal,
-    departments,
-    activeEmploymentId,
-    selectedDeptId,
     setSelectedDeptId,
     onEmployeeRefresh,
   } = props;
 
-  const currentEditingEmployee = activeModal?.type === "edit" ? activeModal.employee : null;
-  const currentTransferEmployee = activeModal?.type === "transfer" ? activeModal.employee : null;
-  const currentTerminateEmployee = activeModal?.type === "terminate" ? activeModal.employee : null;
-  const currentRehireEmployee = activeModal?.type === "rehire" ? activeModal.employee : null;
+  const editingEmployee = activeModal?.type === "edit" ? activeModal.employee : null;
   const importOpen = activeModal?.type === "import";
-  const transferOpen = activeModal?.type === "transfer";
-  const terminateOpen = activeModal?.type === "terminate";
-  const rehireOpen = activeModal?.type === "rehire";
   const terminationImportOpen = activeModal?.type === "import-termination";
 
   const handleClose = () => {
@@ -52,9 +95,9 @@ export function EmployeeOverlays(props: EmployeeOverlaysProps) {
   return (
     <>
       <Suspense fallback={<OverlayFallback />}>
-        {currentEditingEmployee ? (
+        {editingEmployee ? (
           <EmployeeFormModal
-            editingEmployee={currentEditingEmployee}
+            editingEmployee={editingEmployee}
             isOpen
             onClose={handleClose}
             onSuccess={onEmployeeRefresh}
@@ -62,30 +105,7 @@ export function EmployeeOverlays(props: EmployeeOverlaysProps) {
         ) : null}
       </Suspense>
 
-      <Suspense fallback={<OverlayFallback />}>
-        <TransferEmployeeModal departments={departments}
-        employeeId={currentTransferEmployee?.id ?? null}
-        isOpen={transferOpen}
-        onClose={handleClose}
-        onSuccess={onEmployeeRefresh}
-        selectedDeptId={selectedDeptId}
-        setSelectedDeptId={setSelectedDeptId}  />
-      </Suspense>
-
-      <Suspense fallback={<OverlayFallback />}>
-        <TerminateEmployeeModal activeEmploymentId={activeEmploymentId ?? currentTerminateEmployee?.active_employment_id ?? null}
-        employeeId={currentTerminateEmployee?.id ?? null}
-        isOpen={terminateOpen}
-        onClose={handleClose}
-        onSuccess={onEmployeeRefresh}  />
-      </Suspense>
-
-      <Suspense fallback={<OverlayFallback />}>
-        <RehireEmployeeModal employeeId={currentRehireEmployee?.id ?? null}
-        isOpen={rehireOpen}
-        onClose={handleClose}
-        onSuccess={() => { onEmployeeRefresh?.(); }}  />
-      </Suspense>
+      <EmploymentOverlays {...props} handleClose={handleClose} />
 
       <Suspense fallback={<OverlayFallback />}>
         <AttendanceImportDialog

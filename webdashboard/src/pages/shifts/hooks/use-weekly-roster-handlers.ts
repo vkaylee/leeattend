@@ -91,13 +91,13 @@ export function useWeeklyRosterHandlers({
     const previousWeekStart = addDays(startOfWeek, -7);
     const previousWeekEnd = addDays(startOfWeek, -1);
     try {
-      const previousSchedules = await fetchSchedules(
-        format(previousWeekStart, "yyyy-MM-dd"),
-        format(previousWeekEnd, "yyyy-MM-dd"),
-        selectedEmployee.active_employment_id
+      const previousSchedules = await fetchSchedules({
+        startDate: format(previousWeekStart, "yyyy-MM-dd"),
+        endDate: format(previousWeekEnd, "yyyy-MM-dd"),
+        employmentIds: selectedEmployee.active_employment_id
           ? [selectedEmployee.active_employment_id]
           : undefined,
-      );
+      });
       const empPrevious = previousSchedules.find(
         (s: EmployeeSchedule) =>
           s.employee_id === selectedEmployee.id ||

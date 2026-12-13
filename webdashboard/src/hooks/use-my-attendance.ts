@@ -60,6 +60,18 @@ export interface UseMyClockOptions {
   suppressErrors?: boolean;
 }
 
+function getClockQueryOptions(enabled: boolean, suppressErrors: boolean) {
+  return {
+    enabled,
+    meta: suppressErrors ? { suppressErrorToast: true } : undefined,
+    refetchInterval: enabled ? 30000 : false as const,
+  };
+}
+
+function getActiveClockEntry(state: AttendanceActionResponse | undefined, entries: TimeEntry[] | undefined) {
+  return state?.entry ?? entries?.find((entry) => !entry.punch_out_time);
+}
+
 export function useMyClock({ enabled = true, suppressErrors = false }: UseMyClockOptions = {}): UseMyClockReturn {
   const queryClient = useQueryClient();
 
@@ -72,23 +84,20 @@ export function useMyClock({ enabled = true, suppressErrors = false }: UseMyCloc
     return { startDate, endDate };
   }, []);
 
+  const queryOptions = getClockQueryOptions(enabled, suppressErrors);
   const entriesQuery = useQuery<TimeEntry[]>({
     queryKey: essKeys.clockEntries(),
     queryFn: () => fetchMyTimeEntries({ start_date: startDate, end_date: endDate }),
-    enabled,
-    meta: suppressErrors ? { suppressErrorToast: true } : undefined,
-    refetchInterval: enabled ? 30000 : false,
+    ...queryOptions,
   });
 
   const stateQuery = useQuery<AttendanceActionResponse>({
     queryKey: createQueryKey(...essKeys.all, "attendance-state"),
     queryFn: fetchMyAttendanceState,
-    enabled,
-    meta: suppressErrors ? { suppressErrorToast: true } : undefined,
-    refetchInterval: enabled ? 30000 : false,
+    ...queryOptions,
   });
 
-  const activeEntry = stateQuery.data?.entry ?? entriesQuery.data?.find((e) => !e.punch_out_time);
+  const activeEntry = getActiveClockEntry(stateQuery.data, entriesQuery.data);
 
   const actionMutation = useMutation<AttendanceActionResponse, Error, { action: AttendanceAction; note?: string }>({
     mutationFn: ({ action, note }) => submitMyAttendanceAction(action, crypto.randomUUID(), note),

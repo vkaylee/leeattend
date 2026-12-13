@@ -218,6 +218,8 @@ function FleetSection({ activeWorkers, idleWorkers, isLoading, t, thresholdUnava
 
 function QueueSection({ isLoading, stats, t, thresholdUnavailable }: MonitorStatSectionOptions) {
   const queueThreshold = stats?.thresholds?.queue_pressure;
+  const highDepth = stats?.queue_health.depth_high;
+  const lowDepth = stats?.queue_health.depth_low;
   return (
     <section aria-labelledby="monitor-queue-signals-heading">
       <div className="mb-3 flex items-end justify-between gap-3">
@@ -227,8 +229,8 @@ function QueueSection({ isLoading, stats, t, thresholdUnavailable }: MonitorStat
         </div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <MetricCard icon={ArrowUp} isLoading={isLoading} label={t("monitor.pending_high")} metric={stats?.queue_health.depth_high} t={t} threshold={formatQueueThreshold({ level: "high", t, threshold: queueThreshold, thresholdUnavailable })} tone="border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300" unit={metricUnit(stats?.queue_health.depth_high, "jobs")} value={metricValue(stats?.queue_health.depth_high, stats?.pending_high)} />
-        <MetricCard icon={ArrowDown} isLoading={isLoading} label={t("monitor.pending_low")} metric={stats?.queue_health.depth_low} t={t} threshold={formatQueueThreshold({ level: "low", t, threshold: queueThreshold, thresholdUnavailable })} tone="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" unit={metricUnit(stats?.queue_health.depth_low, "jobs")} value={metricValue(stats?.queue_health.depth_low, stats?.pending_low)} />
+        <MetricCard icon={ArrowUp} isLoading={isLoading} label={t("monitor.pending_high")} metric={highDepth} t={t} threshold={formatQueueThreshold({ level: "high", t, threshold: queueThreshold, thresholdUnavailable })} tone="border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300" unit={metricUnit(highDepth, "jobs")} value={metricValue(highDepth, stats?.pending_high)} />
+        <MetricCard icon={ArrowDown} isLoading={isLoading} label={t("monitor.pending_low")} metric={lowDepth} t={t} threshold={formatQueueThreshold({ level: "low", t, threshold: queueThreshold, thresholdUnavailable })} tone="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" unit={metricUnit(lowDepth, "jobs")} value={metricValue(lowDepth, stats?.pending_low)} />
       </div>
     </section>
   );

@@ -15,19 +15,26 @@ interface PatternPopoverDetailsProps {
   shifts?: Shift[];
 }
 
-function ShiftDetailBlock({ d, shifts }: { d: WorkingPatternDetail; shifts?: Shift[] }) {
+function ShiftBreak({ interval }: { interval: NonNullable<ShiftWithIntervals["intervals"]>[number] | undefined }) {
   const { t } = useTranslation();
+  const start = interval?.break_start;
+  const end = interval?.break_end;
+  if (!start || !end) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <Coffee className="text-amber-500 dark:text-amber-400" size={14} />
+      <span>{t("shifts.table.break_time")}: {start.substring(0, 5)} - {end.substring(0, 5)} ({interval.break_duration_minutes ?? 0}m)</span>
+    </div>
+  );
+}
+
+function ShiftDetailBlock({ d, shifts }: { d: WorkingPatternDetail; shifts?: Shift[] }) {
   const shift = shifts?.find((s) => s.id === d.shift_id);
   if (!shift) return null;
 
-  const iv = (shift as ShiftWithIntervals).intervals?.[0] as
-    | { start_time?: string; end_time?: string; break_start?: string; break_end?: string; break_duration_minutes?: number }
-    | undefined;
+  const iv = (shift as ShiftWithIntervals).intervals?.[0];
   const st = iv?.start_time?.substring(0, 5) ?? '--';
   const et = iv?.end_time?.substring(0, 5) ?? '--';
-  const bs = iv?.break_start;
-  const be = iv?.break_end;
-  const bd = (iv?.break_duration_minutes) ?? 0;
 
   return (
     <div className="space-y-2.5">
@@ -39,14 +46,7 @@ function ShiftDetailBlock({ d, shifts }: { d: WorkingPatternDetail; shifts?: Shi
           <Clock className="text-primary-500 dark:text-primary-400" size={14} />
           <span className="font-semibold">{st} - {et}</span>
         </div>
-        {bs && be ? (
-          <div className="flex items-center gap-2">
-            <Coffee className="text-amber-500 dark:text-amber-400" size={14} />
-            <span>
-              {t("shifts.table.break_time")}: {bs.substring(0,5)} - {be.substring(0,5)} ({bd}m)
-            </span>
-          </div>
-        ) : null}
+        <ShiftBreak interval={iv} />
       </div>
     </div>
   );

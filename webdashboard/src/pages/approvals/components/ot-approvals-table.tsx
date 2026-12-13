@@ -137,6 +137,41 @@ interface OtApprovalsTableProps {
   pendingSummaries: OtSummary[];
 }
 
+function OtTableHeader() {
+  const { t } = useTranslation();
+
+  return (
+    <thead>
+      <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
+          {t("ot_approvals.table.date")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
+          {t("ot_approvals.table.employee")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
+          {t("ot_approvals.table.source")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-center">
+          {t("ot_approvals.table.system")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-center">
+          {t("ot_approvals.table.claimed")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
+          {t("ot_approvals.table.evidence", { defaultValue: "Evidence" })}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
+          {t("ot_approvals.table.reason")}
+        </th>
+        <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-right">
+          {t("ot_approvals.table.actions")}
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
 export function OtApprovalsTable({
   handleApprove,
   isProcessing,
@@ -184,34 +219,7 @@ export function OtApprovalsTable({
           ref={setHorizontalDragScrollRef}
         >
           <table className="w-full min-w-[1200px] text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
-                  {t("ot_approvals.table.date")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
-                  {t("ot_approvals.table.employee")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
-                  {t("ot_approvals.table.source")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-center">
-                  {t("ot_approvals.table.system")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-center">
-                  {t("ot_approvals.table.claimed")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
-                  {t("ot_approvals.table.evidence", { defaultValue: "Evidence" })}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em]">
-                  {t("ot_approvals.table.reason")}
-                </th>
-                <th className="px-8 py-6 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.25em] text-right">
-                  {t("ot_approvals.table.actions")}
-                </th>
-              </tr>
-            </thead>
+            <OtTableHeader />
             <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
               {pendingSummaries.map((summary) => (
                 <tr

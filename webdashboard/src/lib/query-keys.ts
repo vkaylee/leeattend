@@ -82,11 +82,19 @@ export function createQueryKey<T extends readonly unknown[]>(...parts: T): T {
   return parts;
 }
 
+export type PayrollImpactKeyOptions = Readonly<{
+  afterRunId?: string;
+  beforeRunId?: string;
+  employmentId?: string;
+  month?: number;
+  year?: number;
+}>;
+
 export const payrollKeys = {
   all: () => ["payroll"] as const,
   calculationRuns: (employmentId?: string, year?: number, month?: number) =>
     ["payroll-calculation-runs", employmentId, year, month] as const,
-  impact: (employmentId?: string, year?: number, month?: number, beforeRunId?: string, afterRunId?: string) =>
+  impact: ({ employmentId, year, month, beforeRunId, afterRunId }: PayrollImpactKeyOptions = {}) =>
     ["payroll-impact", employmentId, year, month, beforeRunId, afterRunId] as const,
   workPolicyGroups: () => ["payroll-work-policy-groups"] as const,
   workPolicyVersions: (groupId?: string, status?: string) => ["payroll-work-policy-versions", groupId, status ?? "all"] as const,

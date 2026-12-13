@@ -19,9 +19,9 @@ import {
 export type TabType = "weekly-roster" | "assignments" | "directory";
 export type ViewMode = "week" | "month";
 
-// Runtime extension: intervals exist at runtime but are not in the generated API schema.
-export type ShiftWithIntervals = Shift & {
-  intervals?: { start_time?: string; end_time?: string }[];
+// The API omits intervals when a shift has none.
+export type ShiftWithIntervals = Omit<Shift, "intervals"> & {
+  intervals?: { start_time?: string; end_time?: string; break_start?: string | null; break_end?: string | null; break_duration_minutes?: number }[];
 };
 
 export interface UseShiftsReturn { activeTab: TabType;

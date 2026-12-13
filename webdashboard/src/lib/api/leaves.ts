@@ -40,18 +40,21 @@ export async function fetchLeaveRequests(
     limit?: number;
   }
 ): Promise<PaginatedResponse<LeaveRequest>> {
+  const employeeId = params?.employee_id;
+  const page = params?.page;
+  const limit = params?.limit;
   const { data: resData } = await client.GET<PaginatedResponse<LeaveRequest> | LeaveRequest[]>("/api/v1/leave/requests", {
     params: {
       query: {
         status: params?.status,
-        employee_id: params?.employee_id === "all" ? undefined : params?.employee_id,
-        page: params?.page,
-        limit: params?.limit,
+        employee_id: employeeId === "all" ? undefined : employeeId,
+        page,
+        limit,
       },
     },
   });
   if (Array.isArray(resData)) {
-    return { data: resData, total: resData.length, page: params?.page ?? 1, limit: params?.limit ?? 20 };
+    return { data: resData, total: resData.length, page: page ?? 1, limit: limit ?? 20 };
   }
   return resData;
 }

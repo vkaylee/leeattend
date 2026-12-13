@@ -14,17 +14,45 @@ interface OvertimeRuleEditorProps {
   versions: OvertimePolicyVersion[];
 }
 
+function RuleList({ rules, onRemove }: { rules: OvertimeRuleV2[]; onRemove: (index: number) => void }) {
+  const { t } = useTranslation();
+  if (rules.length === 0) {
+    return <Typography className="text-xs italic text-slate-400" variant="p">{t("payroll.no_overtime_rules", "No overtime rules configured yet.")}</Typography>;
+  }
+  return rules.map((r, idx) => (
+    <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/40" key={`${r.day_type}-${r.priority}-${idx}`}>
+      <div className="flex flex-wrap items-center gap-3 font-mono">
+        <span className="font-bold text-primary-600 dark:text-primary-400">{r.multiplier}x</span>
+        <span>{r.day_type}</span>
+        <span>P{r.priority}</span>
+        {r.time_start && r.time_end ? <span className="inline-flex items-center gap-1 text-slate-500"><Clock size={12} /> {r.time_start}–{r.time_end}</span> : null}
+      </div>
+      <Button onClick={() => { onRemove(idx); }} size="sm" variant="ghost"><Trash2 size={14} /></Button>
+    </div>
+  ));
+}
+
+function initialCaps(version: OvertimePolicyVersion | null) {
+  return {
+    daily: version?.daily_cap_minutes ? String(version.daily_cap_minutes) : "240",
+    monthly: version?.monthly_cap_hours ?? "40",
+    yearly: version?.yearly_cap_hours ?? "200",
+    rules: version?.rules ?? [],
+  };
+}
+
 export default function OvertimeRuleEditor({ policyId, versions }: OvertimeRuleEditorProps) {
   const { t } = useTranslation();
   const { createVersion, patchVersion, publishVersion } = useOvertimePolicyVersionMutations(policyId);
 
   const latestDraft = versions.find((v) => v.status === "draft") ?? null;
-  const activeVersion = latestDraft ?? versions[0] ?? null;
+  const activeVersion = latestDraft ?? versions.at(0) ?? null;
 
-  const [dailyCap, setDailyCap] = useState(activeVersion?.daily_cap_minutes ? String(activeVersion.daily_cap_minutes) : "240");
-  const [monthlyCap, setMonthlyCap] = useState(activeVersion?.monthly_cap_hours ?? "40");
-  const [yearlyCap, setYearlyCap] = useState(activeVersion?.yearly_cap_hours ?? "200");
-  const [rules, setRules] = useState<OvertimeRuleV2[]>(activeVersion?.rules ?? []);
+  const [initial] = useState(() => initialCaps(activeVersion));
+  const [dailyCap, setDailyCap] = useState(initial.daily);
+  const [monthlyCap, setMonthlyCap] = useState(initial.monthly);
+  const [yearlyCap, setYearlyCap] = useState(initial.yearly);
+  const [rules, setRules] = useState<OvertimeRuleV2[]>(initial.rules);
 
   const [dayType, setDayType] = useState<OvertimeDayType>("weekday");
   const [priority, setPriority] = useState("50");
@@ -108,29 +136,7 @@ export default function OvertimeRuleEditor({ policyId, versions }: OvertimeRuleE
       </div>
 
       <div className="space-y-2">
-        {rules.length === 0 ? (
-          <Typography className="text-xs italic text-slate-400" variant="p">
-            {t("payroll.no_overtime_rules", "No overtime rules configured yet.")}
-          </Typography>
-        ) : (
-          rules.map((r, idx) => (
-            <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/40" key={`${r.day_type}-${r.priority}-${idx}`}>
-              <div className="flex flex-wrap items-center gap-3 font-mono">
-                <span className="font-bold text-primary-600 dark:text-primary-400">{r.multiplier}x</span>
-                <span>{r.day_type}</span>
-                <span>P{r.priority}</span>
-                {r.time_start && r.time_end ? (
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <Clock size={12} /> {r.time_start}–{r.time_end}
-                  </span>
-                ) : null}
-              </div>
-              <Button onClick={() => { setRules((prev) => prev.filter((_, i) => i !== idx)); }} size="sm" variant="ghost">
-                <Trash2 size={14} />
-              </Button>
-            </div>
-          ))
-        )}
+        <RuleList onRemove={(index) => { setRules((prev) => prev.filter((_, i) => i !== index)); }} rules={rules} />
       </div>
 
       <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-6">

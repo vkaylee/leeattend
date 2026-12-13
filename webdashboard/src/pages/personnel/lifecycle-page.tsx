@@ -14,6 +14,37 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Typography } from "@/components/ui/typography";
 import { useOrganizationLifecycleInstances } from "@/hooks/use-lifecycle";
 
+function getLifecycleMetrics(instances: LifecycleInstanceSummary[]) {
+  const total = instances.length;
+  const inProgress = instances.filter((c) => c.status === "in_progress").length;
+  const onboarding = instances.filter(
+    (c) => c.status === "in_progress" && c.checklist_type.toLowerCase() === "onboarding"
+  ).length;
+  const offboarding = instances.filter(
+    (c) => c.status === "in_progress" && c.checklist_type.toLowerCase() === "offboarding"
+  ).length;
+  return { total, inProgress, onboarding, offboarding };
+}
+
+function EmployeeFilterChip() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-2" data-testid="employee-filter-chip">
+      <span className="rounded-full border border-primary-200 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-300">
+        {t("employees.details.filtered_employee", { defaultValue: "Đang lọc theo nhân viên" })}
+      </span>
+      <Link
+        aria-label={t("common.clear_filter", { defaultValue: "Bỏ bộ lọc" })}
+        className="rounded-full p-1 text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:hover:bg-slate-800"
+        search={{}}
+        to="/lifecycle"
+      >
+        <X aria-hidden size={14} />
+      </Link>
+    </div>
+  );
+}
+
 export default function PersonnelLifecyclePage() {
   const { t } = useTranslation();
   const searchParams = useSearch({ strict: false });
@@ -26,18 +57,7 @@ export default function PersonnelLifecyclePage() {
 
   const { data: instances = [], isLoading } = useOrganizationLifecycleInstances();
 
-  // Metrics
-  const metrics = useMemo(() => {
-    const total = instances.length;
-    const inProgress = instances.filter((c) => c.status === "in_progress").length;
-    const onboarding = instances.filter(
-      (c) => c.status === "in_progress" && c.checklist_type.toLowerCase() === "onboarding"
-    ).length;
-    const offboarding = instances.filter(
-      (c) => c.status === "in_progress" && c.checklist_type.toLowerCase() === "offboarding"
-    ).length;
-    return { total, inProgress, onboarding, offboarding };
-  }, [instances]);
+  const metrics = useMemo(() => getLifecycleMetrics(instances), [instances]);
 
   // Filtering
   const filteredInstances = useMemo(() => {
@@ -91,21 +111,7 @@ export default function PersonnelLifecyclePage() {
         title={t("lifecycle.title", { defaultValue: "Quản lý Quy trình & Vòng đời Nhân sự" })}
       />
 
-      {employeeFilter ? (
-        <div className="flex items-center gap-2" data-testid="employee-filter-chip">
-          <span className="rounded-full border border-primary-200 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-300">
-            {t("employees.details.filtered_employee", { defaultValue: "Đang lọc theo nhân viên" })}
-          </span>
-          <Link
-            aria-label={t("common.clear_filter", { defaultValue: "Bỏ bộ lọc" })}
-            className="rounded-full p-1 text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:hover:bg-slate-800"
-            search={{}}
-            to="/lifecycle"
-          >
-            <X aria-hidden size={14} />
-          </Link>
-        </div>
-      ) : null}
+      {employeeFilter ? <EmployeeFilterChip /> : null}
 
       {/* ── KPI Metric Cards ────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -63,12 +63,12 @@ export function useFileUpload({
             "/api/v1/files/presigned",
             {
               body: {
-                category: category as components["schemas"]["FileCategory"],
+                category: category,
                 file_name: file.name,
                 file_size: file.size,
                 mime_type: file.type || "application/octet-stream",
                 owner_id: ownerId,
-                owner_type: ownerType as components["schemas"]["FileOwnerType"],
+                owner_type: ownerType,
               } satisfies components["schemas"]["CreateUploadUrlRequest"],
             },
           );

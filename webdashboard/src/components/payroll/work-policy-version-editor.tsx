@@ -157,11 +157,11 @@ export function WorkPolicyVersionEditor({
             </span>
             <span className="font-mono text-xs text-slate-400">rev {version.row_version}</span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <Typography align={null} as="p" className="mt-0.5 text-xs text-slate-500 dark:text-slate-400" variant={null}>
             {isDraft
               ? t("payroll.work_policies.draft_editable_hint", "Editable draft. Validate and publish to make immutable and active.")
               : t("payroll.work_policies.published_readonly_hint", "Published versions are immutable. Clone into a new draft to change rules.")}
-          </p>
+          </Typography>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

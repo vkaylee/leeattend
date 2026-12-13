@@ -104,7 +104,7 @@ export default function MyClockPage() {
     queryKey: createQueryKey("schedules", todayStr, activeEmploymentId, "ess-today"),
     queryFn: () =>
       activeEmploymentId
-        ? fetchSchedules(todayStr, todayStr, [activeEmploymentId], "all", "official")
+        ? fetchSchedules({ startDate: todayStr, endDate: todayStr, employmentIds: [activeEmploymentId], coverage: "all", view: "official" })
         : Promise.resolve([]),
     enabled: Boolean(activeEmploymentId),
   });
@@ -192,7 +192,7 @@ export default function MyClockPage() {
   if (isProfileError || isClockError) {
     return (
       <div className="py-24 text-center" role="alert">
-        <p>{t("ess.clock.load_error")}</p>
+        <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.load_error")}</Typography>
         <Button onClick={() => {
           if (isProfileError) void refetchProfile();
           if (isClockError) void refetchClock();
@@ -213,7 +213,7 @@ export default function MyClockPage() {
         <div className="lg:col-span-8">
           {isLoadingSchedule ? <MyClockSkeleton /> : isScheduleError ? (
             <div className="py-12 text-center" role="alert">
-              <p>{t("ess.clock.schedule_load_error")}</p>
+              <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.schedule_load_error")}</Typography>
               <Button onClick={() => { void refetchSchedule(); }} variant="outline">{t("ess.clock.retry")}</Button>
             </div>
           ) : (

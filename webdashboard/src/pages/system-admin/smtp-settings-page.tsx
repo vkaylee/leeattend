@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next";
+
 import { Mail, Save, ShieldCheck, AlertTriangle, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +16,34 @@ import { cn } from "@/lib/utils";
 import { SmtpHttpApiSection } from "./components/smtp-http-api-section";
 import { SmtpTestCard } from "./components/smtp-test-card";
 import { useSmtpConfig } from "./hooks/use-smtp-config";
+
+function getSmtpFields(t: TFunction): {
+  key: keyof SmtpConfigData;
+  label: string;
+  type: string;
+  placeholder: string;
+  hint?: string;
+}[] {
+  return [
+    { key: "host", label: t("smtp.host", "SMTP Host"), type: "text", placeholder: "smtp.gmail.com" },
+    { key: "port", label: t("smtp.port", "Port"), type: "number", placeholder: "587", hint: "465 = TLS, 587 = STARTTLS" },
+    { key: "username", label: t("smtp.username", "Username"), type: "text", placeholder: "admin@company.com" },
+    { key: "password", label: t("smtp.password", "Password / App Password"), type: "password", placeholder: "••••••••" },
+    { key: "from", label: t("smtp.from", "From Address"), type: "text", placeholder: "LeeAttend <noreply@leeattend.com>" },
+    { key: "base_url", label: t("smtp.base_url", "App Base URL"), type: "text", placeholder: "https://app.leeattend.com", hint: t("smtp.base_url_hint", "Used in password reset links") },
+  ];
+}
+
+function SmtpLoadingState() {
+  return (
+    <div className="space-y-5 p-8">
+      <Skeleton className="h-8 w-64" />
+      {Array.from({ length: 6 }).map((_, i) => (
+        <Skeleton className="h-12 w-full" key={i} />
+      ))}
+    </div>
+  );
+}
 
 export default function SmtpSettingsPage() {
   const { t } = useTranslation();
@@ -44,31 +74,9 @@ export default function SmtpSettingsPage() {
     markDirty,
   } = useSmtpConfig();
 
-  const fields: {
-    key: keyof SmtpConfigData;
-    label: string;
-    type: string;
-    placeholder: string;
-    hint?: string;
-  }[] = [
-    { key: "host", label: t("smtp.host", "SMTP Host"), type: "text", placeholder: "smtp.gmail.com" },
-    { key: "port", label: t("smtp.port", "Port"), type: "number", placeholder: "587", hint: "465 = TLS, 587 = STARTTLS" },
-    { key: "username", label: t("smtp.username", "Username"), type: "text", placeholder: "admin@company.com" },
-    { key: "password", label: t("smtp.password", "Password / App Password"), type: "password", placeholder: "••••••••" },
-    { key: "from", label: t("smtp.from", "From Address"), type: "text", placeholder: "LeeAttend <noreply@leeattend.com>" },
-    { key: "base_url", label: t("smtp.base_url", "App Base URL"), type: "text", placeholder: "https://app.leeattend.com", hint: t("smtp.base_url_hint", "Used in password reset links") },
-  ];
+  const fields = getSmtpFields(t);
 
-  if (isLoading) {
-    return (
-      <div className="space-y-5 p-8">
-        <Skeleton className="h-8 w-64" />
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton className="h-12 w-full" key={i} />
-        ))}
-      </div>
-    );
-  }
+  if (isLoading) return <SmtpLoadingState />;
 
   return (
     <div className="space-y-6 p-8 animate-in fade-in duration-300">

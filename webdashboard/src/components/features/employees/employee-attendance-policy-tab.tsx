@@ -9,7 +9,7 @@ import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";
 import { fetchEmployeeRelationships } from "@/lib/api/employees";
 import { resolveWorkPolicyByRelationship } from "@/lib/api/payroll";
-import { payrollKeys } from "@/lib/query-keys";
+import { createQueryKey, payrollKeys } from "@/lib/query-keys";
 
 interface Props {
   employeeId: string;
@@ -20,7 +20,7 @@ export default function EmployeeAttendancePolicyTab({ employeeId }: Props) {
   const today = format(new Date(), "yyyy-MM-dd");
 
   const { data: relationships = [], isLoading: isEmpLoading } = useQuery({
-    queryKey: ["employee-relationships-policy", employeeId],
+    queryKey: createQueryKey("employee-relationships-policy", employeeId),
     queryFn: () => fetchEmployeeRelationships(employeeId),
     enabled: Boolean(employeeId),
   });
@@ -29,7 +29,7 @@ export default function EmployeeAttendancePolicyTab({ employeeId }: Props) {
 
   const { data: resolvedPolicy, isLoading: isPolicyLoading } = useQuery({
     queryKey: payrollKeys.workPolicyResolved(activeRelId, today),
-    queryFn: () => resolveWorkPolicyByRelationship(activeRelId as string, today),
+    queryFn: () => resolveWorkPolicyByRelationship(activeRelId, today),
     enabled: Boolean(activeRelId),
     retry: false,
   });

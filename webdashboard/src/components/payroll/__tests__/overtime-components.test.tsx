@@ -61,5 +61,7 @@ describe("OvertimeRuleEditor (v2 versions)", () => {
     renderWithProviders(<OvertimeRuleEditor policyId="pol-1" versions={[]} />);
     fireEvent.click(screen.getByRole("button", { name: /Add|Thêm/i }));
     expect(screen.getByText("1.50x")).toBeDefined();
+    fireEvent.click(screen.getAllByRole("button").find((button) => button.querySelector(".lucide-trash-2"))!);
+    expect(screen.queryByText("1.50x")).not.toBeInTheDocument();
   });
 });

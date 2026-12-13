@@ -48,6 +48,10 @@ const conditionFormSchema = z
 
 type ConditionFormValues = z.infer<typeof conditionFormSchema>;
 
+function nonEmptyOrNull(value: string | undefined): string | null {
+  return value === "" ? null : (value ?? null);
+}
+
 export interface WorkingConditionFormModalProps {
   employeeId?: string;
   isOpen: boolean;
@@ -189,7 +193,7 @@ export default function WorkingConditionFormModal({ isOpen, onClose, employeeId 
 
   const onSubmit = async (values: ConditionFormValues) => {
     try {
-      const targetEmployeeId = employeeId || selectedEmployeeId;
+      const targetEmployeeId = employeeId === "" ? selectedEmployeeId : (employeeId ?? selectedEmployeeId);
       if (!targetEmployeeId) {
         toast.error("Vui lòng chọn nhân sự");
         return;
@@ -199,10 +203,10 @@ export default function WorkingConditionFormModal({ isOpen, onClose, employeeId 
         type_: values.type_,
         condition_type_id: matchingDefinition?.id ?? null,
         start_date: values.start_date,
-        end_date: values.end_date ? values.end_date : null,
+        end_date: nonEmptyOrNull(values.end_date),
         is_paid: values.is_paid,
         minute_allowance: values.minute_allowance ?? 0,
-      } as Parameters<typeof createWorkingCondition>[1]);
+      });
       void queryClient.invalidateQueries({ queryKey: createQueryKey("working-conditions") });
       toast.success(t("working_conditions.create_success", { defaultValue: "Đã gán điều kiện làm việc thành công" }));
       onClose();

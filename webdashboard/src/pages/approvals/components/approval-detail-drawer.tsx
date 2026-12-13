@@ -25,6 +25,26 @@ interface ApprovalDetailDrawerProps {
   onReject: (item: UnifiedApprovalItem) => void;
 }
 
+function RequesterProfile({ requester }: { requester: UnifiedApprovalItem["requester"] }) {
+  return (
+    <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-300 font-bold text-lg">
+        {requester.name.charAt(0).toUpperCase()}
+      </div>
+      <div className="space-y-0.5 min-w-0 flex-1">
+        <Typography className="font-bold text-base text-slate-900 dark:text-slate-100 truncate" variant="h4">
+          {requester.name}
+        </Typography>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          {!!requester.idNumber && <span className="font-mono">#{requester.idNumber}</span>}
+          {!!requester.departmentName && <span>• {requester.departmentName}</span>}
+          {!!requester.jobTitle && <span>• {requester.jobTitle}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ApprovalDetailDrawer({
   item,
   isOpen,
@@ -51,22 +71,7 @@ export function ApprovalDetailDrawer({
         className="flex flex-col h-full space-y-6 pt-2 pb-6"
         data-testid="approval-detail-drawer"
       >
-        {/* Requester Profile Banner */}
-        <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-300 font-bold text-lg">
-            {item.requester.name.charAt(0).toUpperCase()}
-          </div>
-          <div className="space-y-0.5 min-w-0 flex-1">
-            <Typography className="font-bold text-base text-slate-900 dark:text-slate-100 truncate" variant="h4">
-              {item.requester.name}
-            </Typography>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              {!!item.requester.idNumber && <span className="font-mono">#{item.requester.idNumber}</span>}
-              {!!item.requester.departmentName && <span>• {item.requester.departmentName}</span>}
-              {!!item.requester.jobTitle && <span>• {item.requester.jobTitle}</span>}
-            </div>
-          </div>
-        </div>
+        <RequesterProfile requester={item.requester} />
 
         {/* Smart Team Schedule Impact Card */}
         {!!item.impact && (

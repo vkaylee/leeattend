@@ -77,15 +77,19 @@ function resolveClockInInterval(clock: string, start: number, end: number): numb
   return null;
 }
 
+function getFlexibleBreakValidation(interval: IntervalDraft, duration: number): { key: BreakValidationKey | null; breakMinutes: number | null } {
+  if (interval.breakPunchMode === "none" && interval.breakDuration > duration) {
+    return { key: "break_duration_exceeds_interval", breakMinutes: null };
+  }
+  return { key: null, breakMinutes: null };
+}
+
 export function getBreakValidation(interval: IntervalDraft): { key: BreakValidationKey | null; breakMinutes: number | null } {
   const range = intervalAbsoluteMinutes(interval);
   if (!range) return { key: "interval_order", breakMinutes: null };
   if (range.end <= range.start) return { key: "interval_order", breakMinutes: null };
   if (!interval.isFixedBreak) {
-    if (interval.breakPunchMode === "none" && interval.breakDuration > range.end - range.start) {
-      return { key: "break_duration_exceeds_interval", breakMinutes: null };
-    }
-    return { key: null, breakMinutes: null };
+    return getFlexibleBreakValidation(interval, range.end - range.start);
   }
   if (!interval.breakStart) return { key: "break_start_required", breakMinutes: null };
   if (!interval.breakEnd) return { key: "break_end_required", breakMinutes: null };

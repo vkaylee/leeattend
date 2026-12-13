@@ -28,9 +28,7 @@ export default function ImportPreviewStep({
   onClose,
 }: Props) {
   const { t } = useTranslation("employees");
-  const total = (previewData?.valid_rows.length ?? 0) + (previewData?.invalid_rows.length ?? 0);
-  const validCount = previewData?.valid_rows.length ?? 0;
-  const invalidCount = previewData?.invalid_rows.length ?? 0;
+  const { total, validCount, invalidCount } = getPreviewCounts(previewData);
   return (
     <div className="space-y-6 pt-2 animate-in fade-in duration-500">
       {/* Summary cards */}
@@ -139,6 +137,12 @@ export default function ImportPreviewStep({
       </div>
     </div>
   );
+}
+
+function getPreviewCounts(previewData: TerminationPreviewResponse | null) {
+  const validCount = previewData?.valid_rows.length ?? 0;
+  const invalidCount = previewData?.invalid_rows.length ?? 0;
+  return { total: validCount + invalidCount, validCount, invalidCount };
 }
 
 function SummaryCard({

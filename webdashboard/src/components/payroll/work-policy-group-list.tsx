@@ -97,7 +97,7 @@ export function WorkPolicyGroupList({
                         <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{group.name}</span>
                       </div>
                       {group.description ? (
-                        <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{group.description}</p>
+                        <Typography align={null} as="p" className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400" variant={null}>{group.description}</Typography>
                       ) : null}
                     </div>
                   </Button>

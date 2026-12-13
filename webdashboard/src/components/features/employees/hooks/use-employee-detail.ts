@@ -60,7 +60,7 @@ export function useEmployeeDetail({ isOpen,employee }: UseEmployeeDetailProps) {
         queryFn: () => employee ? fetchEmployeeEmployments(employee.id) : Promise.resolve([]),
         queryKey: createQueryKey("employee-employments",employee?.id),
     });
-    const activeEmployment = employments.find((e: Employment) => e.status === "active") ?? employments[0];
+    const activeEmployment = employments.find((e: Employment) => e.status === "active") ?? employments.at(0);
 
     const linkedUser = members?.find((m: OrganizationMember) => m.user_id === employee?.user_id);
 

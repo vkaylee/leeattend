@@ -483,11 +483,11 @@ describe("ShiftsPage - Shift Picker Modal", () => {
       await selectEmployee(user, "emp-1");
 
       await waitFor(() => {
-        expect(api.fetchSchedules).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.any(String),
-          ["employment-1"]
-        );
+        expect(api.fetchSchedules).toHaveBeenCalledWith({
+          startDate: expect.any(String),
+          endDate: expect.any(String),
+          employmentIds: ["employment-1"],
+        });
       });
     });
 
@@ -511,12 +511,12 @@ describe("ShiftsPage - Shift Picker Modal", () => {
 
       // Wait for it to refetch with the active employment ID
       await waitFor(() => {
-        expect(api.fetchSchedules).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.any(String),
-          ["employment-1"],
-          "all"
-        );
+        expect(api.fetchSchedules).toHaveBeenCalledWith({
+          startDate: expect.any(String),
+          endDate: expect.any(String),
+          employmentIds: ["employment-1"],
+          coverage: "all",
+        });
       });
     });
   });

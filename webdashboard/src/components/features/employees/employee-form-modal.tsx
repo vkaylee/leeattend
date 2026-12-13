@@ -66,12 +66,14 @@ export default function EmployeeFormModal({
     enabled: isOpen,
   });
   const active: Employment | undefined = employments.find((employment) => employment.status === "active");
-  const defaults = useFormDefaults(active?.primary_location_id ?? "", active?.employer_id ?? "");
+  const activeLocationId = active?.primary_location_id ?? "";
+  const activeEmployerId = active?.employer_id ?? "";
+  const defaults = useFormDefaults(activeLocationId, activeEmployerId);
 
   async function syncEmploymentIfChanged() {
     if (
-      defaults.selectedLocationId !== (active?.primary_location_id ?? "")
-      || defaults.selectedEmployerId !== (active?.employer_id ?? "")
+      defaults.selectedLocationId !== activeLocationId
+      || defaults.selectedEmployerId !== activeEmployerId
     ) {
       await updateEmployeeEmployment(editingEmployee.id, active?.id ?? "", {
         primary_location_id: defaults.selectedLocationId || null,
@@ -119,7 +121,7 @@ export default function EmployeeFormModal({
           activeEmployment={active}
           editingEmployee={editingEmployee}
           employers={employers ?? []}
-          locations={locations ?? []}
+          locations={locations}
           locationsUnavailable={locationsUnavailable}
           prefillEnrollmentId=""
           selectedEmployerId={defaults.selectedEmployerId}

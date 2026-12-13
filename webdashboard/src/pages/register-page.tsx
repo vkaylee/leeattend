@@ -29,6 +29,19 @@ const INITIAL_FORM: RegisterFormData = {
   confirm_password: "",
 };
 
+const REGISTER_FIELDS: {
+  id: keyof RegisterFormData;
+  labelKey: string;
+  type: string;
+  placeholder: string;
+  autoComplete?: string;
+}[] = [
+  { id: "full_name", labelKey: "auth.display_name", type: "text", placeholder: "Nguyen Van A", autoComplete: "name" },
+  { id: "email", labelKey: "auth.email", type: "email", placeholder: "email@company.com", autoComplete: "email" },
+  { id: "password", labelKey: "auth.password", type: "password", placeholder: "••••••••", autoComplete: "new-password" },
+  { id: "confirm_password", labelKey: "auth.confirm_password", type: "password", placeholder: "••••••••", autoComplete: "new-password" },
+];
+
 export default function RegisterPage() {
   const { t } = useTranslation();
   const userId = getCurrentUserId();
@@ -78,43 +91,6 @@ export default function RegisterPage() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((previous) => ({ ...previous, [e.target.name]: e.target.value }));
   };
-
-  const fields: {
-    id: keyof RegisterFormData;
-    labelKey: string;
-    type: string;
-    placeholder: string;
-    autoComplete?: string;
-  }[] = [
-    {
-      id: "full_name",
-      labelKey: "auth.display_name",
-      type: "text",
-      placeholder: "Nguyen Van A",
-      autoComplete: "name",
-    },
-    {
-      id: "email",
-      labelKey: "auth.email",
-      type: "email",
-      placeholder: "email@company.com",
-      autoComplete: "email",
-    },
-    {
-      id: "password",
-      labelKey: "auth.password",
-      type: "password",
-      placeholder: "••••••••",
-      autoComplete: "new-password",
-    },
-    {
-      id: "confirm_password",
-      labelKey: "auth.confirm_password",
-      type: "password",
-      placeholder: "••••••••",
-      autoComplete: "new-password",
-    },
-  ];
 
   return (
     <AuthLayout>
@@ -168,7 +144,7 @@ export default function RegisterPage() {
 
       {/* Register form */}
       <form className="space-y-4" noValidate onSubmit={handleSubmit}>
-        {fields.map((field) => (
+        {REGISTER_FIELDS.map((field) => (
           <div className="space-y-2" key={field.id}>
             <label className={LABEL_BASE} htmlFor={field.id}>
               {t(field.labelKey)}

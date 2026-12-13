@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, KeyRound } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, KeyRound } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -319,17 +319,4 @@ export const MobilePermissionRoleSection = ({
   );
 };
 
-export const PermissionMatrixFooter = () => {
-  const { t } = useTranslation();
-  
-  return (
-    <div className="bg-slate-50 dark:bg-slate-800/50 p-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-2">
-      <Info className="w-4 h-4 text-slate-400" />
-      <Typography className="text-xs font-medium text-slate-500" variant="p">
-        {t("permissions.systemRoleInfo", {
-          defaultValue: "System roles (like Admin) have fixed permissions that cannot be modified.",
-        })}
-      </Typography>
-    </div>
-  );
-};
+export { PermissionMatrixFooter } from "./permission-matrix-footer";

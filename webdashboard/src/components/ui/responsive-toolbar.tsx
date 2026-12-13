@@ -116,6 +116,20 @@ function FilterSheet({ children, filterCount, isOpen, onClose }: FilterSheetProp
 
 // ── Main Component ─────────────────────────────────────────────────
 
+function DesktopFilters({ children, desktop, desktopContent, mobileOnly, searchSlot }: Pick<ResponsiveToolbarProps, "children" | "desktopContent" | "mobileOnly" | "searchSlot"> & { desktop: string }) {
+  if (desktopContent) {
+    return <div className={cn(desktop, "min-w-0 flex-1 items-center", mobileOnly && "lg:hidden")}>{desktopContent}</div>;
+  }
+  return (
+    <>
+      {searchSlot ? <div className="min-w-0 flex-1 lg:max-w-md">{searchSlot}</div> : null}
+      <div className={cn(desktop, "min-w-0 flex-1 items-center gap-3", mobileOnly && "lg:hidden")}>
+        <div className="flex flex-1 flex-wrap items-center gap-3">{children}</div>
+      </div>
+    </>
+  );
+}
+
 export default function ResponsiveToolbar({
   children,
   actions,
@@ -133,18 +147,9 @@ export default function ResponsiveToolbar({
   return (
     <>
       <div className={cn("flex w-full min-w-0 flex-wrap items-center gap-2", mobileOnly && "lg:hidden", className)}>
-        {desktopContent ? (
-          <div className={cn(desktop, "min-w-0 flex-1 items-center", mobileOnly && "lg:hidden")}>
-            {desktopContent}
-          </div>
-        ) : (
-          <>
-            {searchSlot ? <div className="min-w-0 flex-1 lg:max-w-md">{searchSlot}</div> : null}
-            <div className={cn(desktop, "min-w-0 flex-1 items-center gap-3", mobileOnly && "lg:hidden")}>
-              <div className="flex flex-1 flex-wrap items-center gap-3">{children}</div>
-            </div>
-          </>
-        )}
+        <DesktopFilters desktop={desktop} desktopContent={desktopContent} mobileOnly={mobileOnly} searchSlot={searchSlot}>
+          {children}
+        </DesktopFilters>
 
         <div className={cn(mobile, "items-center gap-2")}>
           <Button

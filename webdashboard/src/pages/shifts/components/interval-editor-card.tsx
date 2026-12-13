@@ -35,12 +35,12 @@ export function IntervalEditorCard({
           >
             {t("work_segments.intervals.title", "Giờ làm việc")}
           </Typography>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 max-w-xl">
+          <Typography className="mt-2 text-sm leading-5 text-slate-500 dark:text-slate-400 max-w-xl [&:not(:first-child)]:mt-2" variant="p">
             {t(
               "work_segments.intervals.helper",
               "Một khoảng làm việc là thời gian làm việc liên tục. Ví dụ, 07:30–16:30 là một khoảng, kể cả khi có nghỉ giữa ca.",
             )}
-          </p>
+          </Typography>
         </div>
       </div>
 
@@ -77,12 +77,12 @@ export function IntervalEditorCard({
         >
           + {t("work_segments.intervals.add_interval", "Add work period")}
         </Button>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <Typography className="text-xs leading-4 text-slate-500 dark:text-slate-400 [&:not(:first-child)]:mt-0" variant="p">
           {t(
             "work_segments.intervals.split_help",
             "Add another period only when work is separated, for example 07:30–11:30 and 13:00–17:00.",
           )}
-        </p>
+        </Typography>
       </div>
     </section>
   );

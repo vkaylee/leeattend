@@ -31,7 +31,6 @@ export type UpdateUserRequest = components["schemas"]["UpdateUserRequest"];
 export type ChangePasswordRequest = components["schemas"]["ChangePasswordRequest"];
 export type RegisterRequest = components["schemas"]["RegisterRequest"];
 export type AuthResponse = components["schemas"]["AuthResponse"];
-export type LeaveRequest = components["schemas"]["LeaveRequest"];
 export type Holiday = components["schemas"]["Holiday"];
 export type CreateShiftRequest = components["schemas"]["CreateShiftRequest"];
 export type UpdateShiftRequest = components["schemas"]["UpdateShiftRequest"];

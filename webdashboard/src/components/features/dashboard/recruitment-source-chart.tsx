@@ -4,13 +4,15 @@ import { useTranslation } from "react-i18next";
 import { DashboardChartError } from "@/components/features/dashboard/dashboard-chart-state";
 import { DashboardDateRange } from "@/components/features/dashboard/dashboard-date-range";
 import {
-    getHrPeriodOptions as getPeriodOptions,
     HrAnalyticsKpiCard as KpiCard,
     HrAnalyticsTabs as ChartTabs,
     HrAnalyticsWarningStrip as WarningStrip,
+} from "@/components/features/dashboard/dashboard-hr-shared";
+import {
+    getHrPeriodOptions as getPeriodOptions,
     type PeriodOption,
     type TranslateFn,
-} from "@/components/features/dashboard/dashboard-hr-shared";
+} from "@/components/features/dashboard/dashboard-hr-utils";
 import {
     RecruitmentFunnelTab as FunnelTab,
     RecruitmentOverviewTab as OverviewTab,

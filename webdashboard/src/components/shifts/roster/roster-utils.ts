@@ -51,12 +51,16 @@ const SOURCE_PRIORITY = [
 /** Resolve official lifecycle state for a cell, including empty missing days. */
 export type ScheduleLifecycleCellState = "published" | "explicit_off" | "missing" | "closed" | "draft" | "provisional" | "conflict" | "legacy_unverified";
 
+function isExplicitLifecycleState(state: string | null | undefined): state is "conflict" | "missing" | "explicit_off" | "closed" | "draft" | "legacy_unverified" {
+  return state === "conflict" || state === "missing" || state === "explicit_off" || state === "closed" || state === "draft" || state === "legacy_unverified";
+}
+
 export function getScheduleLifecycleCellState(
   schedules: EffectiveSchedule[],
 ): ScheduleLifecycleCellState {
   if (schedules.some((schedule) => schedule.closed)) return "closed";
   const state = schedules.find((schedule) => schedule.schedule_status)?.schedule_status;
-  if (state === "conflict" || state === "missing" || state === "explicit_off" || state === "closed" || state === "draft" || state === "legacy_unverified") {
+  if (isExplicitLifecycleState(state)) {
     return state;
   }
   if (schedules.some((schedule) => schedule.provisional)) return "provisional";

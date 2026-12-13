@@ -34,6 +34,8 @@ import {
   fetchPayrollRuleAssignments,
   createPayrollRuleAssignment,
   deletePayrollRuleAssignment,
+  fetchWorkPolicyGroups,
+  fetchWorkPolicyGroupVersions,
   fetchWorkPolicyMemberships,
   resolveWorkPolicyByRelationship,
   createWorkPolicyVersion,
@@ -83,6 +85,19 @@ function errRes(status: number, statusText: string, body: unknown) {
 }
 
 describe("payroll API", () => {
+  it("preserves empty-list fallbacks for null or missing list responses", async () => {
+    for (const payload of [null, {}, { data: null }]) {
+      vi.mocked(apiFetch).mockResolvedValueOnce(okRes(payload));
+      await expect(fetchOvertimePolicies()).resolves.toEqual([]);
+      vi.mocked(apiFetch).mockResolvedValueOnce(okRes(payload));
+      await expect(fetchWorkPolicyGroups()).resolves.toEqual([]);
+      vi.mocked(apiFetch).mockResolvedValueOnce(okRes(payload));
+      await expect(fetchWorkPolicyGroupVersions("g-1")).resolves.toEqual([]);
+    }
+    vi.mocked(apiFetch).mockResolvedValueOnce(okRes(null));
+    await expect(fetchWorkPolicyMemberships("g-1")).resolves.toEqual([]);
+  });
+
   it("fetches policy memberships", async () => {
     const memberships = [{ id: "m-1", employment_relationship_id: "rel-1", group_id: "g-1", effective_from: "2026-01-01" }];
     vi.mocked(apiFetch).mockResolvedValueOnce(okRes(memberships));
@@ -122,9 +137,17 @@ describe("payroll API", () => {
   it("fetches payroll impact with stale metadata", async () => {
     const impact = { employment_id: "e-1", period_year: 2026, period_month: 6, before_run_id: "r-1", after_run_id: "r-2", computed: true, stale: true, stale_reasons: ["policy_version_changed"], base_pay_delta: "200", overtime_pay_delta: "50", deductions_delta: "10", net_pay_delta: "240", standard_units_delta: 2, overtime_units_delta: 1 };
     vi.mocked(apiFetch).mockResolvedValueOnce(okRes(impact));
-    await expect(fetchPayrollImpact("e-1", 2026, 6, "r-1", "r-2")).resolves.toEqual(impact);
-    expect(vi.mocked(apiFetch).mock.calls[0][0]).toContain("/employments/e-1/payroll/impact");
-    expect(vi.mocked(apiFetch).mock.calls[0][0]).toContain("before_run_id=r-1");
+    await expect(fetchPayrollImpact({ employmentId: "e-1", year: 2026, month: 6, beforeRunId: "r-1", afterRunId: "r-2" })).resolves.toEqual(impact);
+    const [url, options] = vi.mocked(apiFetch).mock.calls[0];
+    const requestUrl = new URL(url, "http://localhost");
+    expect(requestUrl.pathname).toBe("/api/v1/employments/e-1/payroll/impact");
+    expect([...requestUrl.searchParams.entries()].sort()).toEqual([
+      ["after_run_id", "r-2"],
+      ["before_run_id", "r-1"],
+      ["month", "6"],
+      ["year", "2026"],
+    ]);
+    expect((options as RequestInit).method).toBe("GET");
   });
 
   it("fetches bounded payroll impact batches", async () => {

@@ -281,10 +281,36 @@ describe("api.ts comprehensive tests", () => {
   });
 
   describe("Roster API", () => {
-    it("fetchSchedules", async () => {
-      mockSuccess([]);
-      await api.fetchSchedules("2026-01-01", "2026-01-07");
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/schedules"), expect.any(Object));
+    it("fetchSchedules omits default coverage and optional filters", async () => {
+      mockSuccess({ data: [] });
+      await expect(api.fetchSchedules({ startDate: "2026-01-01", endDate: "2026-01-07" })).resolves.toEqual([]);
+      const [url] = vi.mocked(fetch).mock.calls[0];
+      const parsed = new URL(String(url), "http://localhost");
+      expect(parsed.pathname).toBe("/api/v1/schedules");
+      expect(Object.fromEntries(parsed.searchParams)).toEqual({ start_date: "2026-01-01", end_date: "2026-01-07" });
+    });
+
+    it("fetchSchedules joins employment IDs and sends coverage, limit and official view", async () => {
+      const schedules = [{ employment_id: "e1", schedules: [] }];
+      mockSuccess({ data: schedules });
+      await expect(api.fetchSchedules({
+        startDate: "2026-01-01", endDate: "2026-01-07", employmentIds: ["e1", "e2"],
+        coverage: "missing", view: "official",
+      })).resolves.toEqual(schedules);
+      const [url] = vi.mocked(fetch).mock.calls[0];
+      expect(Object.fromEntries(new URL(String(url), "http://localhost").searchParams)).toEqual({
+        start_date: "2026-01-01", end_date: "2026-01-07", employment_ids: "e1,e2",
+        coverage: "missing", view: "official", limit: "1000",
+      });
+    });
+
+    it("fetchSchedules preserves empty employment IDs without adding a limit", async () => {
+      mockSuccess({ data: [] });
+      await api.fetchSchedules({ startDate: "2026-01-01", endDate: "2026-01-07", employmentIds: [], coverage: "complete" });
+      const [url] = vi.mocked(fetch).mock.calls[0];
+      expect(Object.fromEntries(new URL(String(url), "http://localhost").searchParams)).toEqual({
+        start_date: "2026-01-01", end_date: "2026-01-07", employment_ids: "", coverage: "complete",
+      });
     });
 
     it("fetchAssignmentHistory unwraps paginated data", async () => {

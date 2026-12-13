@@ -63,12 +63,6 @@ const GROUP_CLASS_NAME =
   "px-1 py-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground/80 [&_[cmdk-group-heading]]:uppercase";
 const ACTION_GROUP_CLASS_NAME = `mt-1 ${GROUP_CLASS_NAME}`;
 
-export function openCommandPalette(): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("open-command-palette"));
-  }
-}
-
 function getFeatureTitle(item: FeatureItem, t: TFunction): string {
   return item.titleKey
     ? t(item.titleKey, { defaultValue: item.titleFallback })

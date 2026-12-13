@@ -22,6 +22,28 @@ export interface ParsedApiError {
   severity: ErrorSeverity;
 }
 
+function parseStructuredApiError(error: ApiError): ParsedApiError {
+  if (error.isUnauthorized) {
+    return { messageKey: "errors.unauthorized", severity: "warning", original: error };
+  }
+  if (error.isNotFound) {
+    return { messageKey: "errors.not_found", severity: "warning", original: error };
+  }
+  if (error.isValidation) {
+    return { messageKey: "errors.validation", severity: "warning", original: error };
+  }
+  if (error.status === 403) {
+    return { messageKey: "errors.forbidden", severity: "warning", original: error };
+  }
+  if (error.status >= 500) {
+    return { messageKey: "errors.server", severity: "error", original: error };
+  }
+  if (error.errorBody?.message) {
+    return { messageKey: "", severity: "error", original: error };
+  }
+  return { messageKey: "errors.server", severity: "error", original: error };
+}
+
 /**
  * Translate an unknown error into a `ParsedApiError`.
  *
@@ -31,28 +53,7 @@ export interface ParsedApiError {
 export function parseApiError(error: unknown): ParsedApiError {
   // 1. Structured ApiError thrown by openapi-fetch wrapper
   if (error instanceof ApiError) {
-    if (error.isUnauthorized) {
-      return { messageKey: "errors.unauthorized", severity: "warning", original: error };
-    }
-    if (error.isNotFound) {
-      return { messageKey: "errors.not_found", severity: "warning", original: error };
-    }
-    if (error.isValidation) {
-      return { messageKey: "errors.validation", severity: "warning", original: error };
-    }
-    // 403 Forbidden
-    if (error.status === 403) {
-      return { messageKey: "errors.forbidden", severity: "warning", original: error };
-    }
-    // Server-side error (5xx)
-    if (error.status >= 500) {
-      return { messageKey: "errors.server", severity: "error", original: error };
-    }
-    // Other ApiError — use its message if present
-    if (error.errorBody?.message) {
-      return { messageKey: "", severity: "error", original: error };
-    }
-    return { messageKey: "errors.server", severity: "error", original: error };
+    return parseStructuredApiError(error);
   }
 
   // 2. Network / fetch failure (offline, CORS, DNS)

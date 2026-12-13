@@ -222,6 +222,15 @@ function DailyReportMobileCard({
 
 // ── Main Component ─────────────────────────────────────────────────
 
+function getGroupClassName(flags: { isFirst: boolean; isLast: boolean; isMulti: boolean } | undefined) {
+  if (!flags?.isMulti) return undefined;
+  return cn(
+    "border-l-2 border-l-blue-300 dark:border-l-blue-700",
+    flags.isFirst ? "border-t-2 border-t-blue-200 dark:border-t-blue-800" : "border-t border-t-blue-100/50",
+    flags.isLast && "border-b border-b-slate-100",
+  );
+}
+
 export default function DailyReportTable({
   adjustmentMap,
   confirmingRow,
@@ -283,10 +292,7 @@ export default function DailyReportTable({
     const isExpanded = expandedDebugRows.has(segmentKeyOf(row));
     return cn(
       isExpanded && "bg-amber-50 dark:bg-amber-950/20",
-      flags?.isMulti && "border-l-2 border-l-blue-300 dark:border-l-blue-700",
-      flags?.isFirst && flags.isMulti && "border-t-2 border-t-blue-200 dark:border-t-blue-800",
-      !flags?.isFirst && flags?.isMulti && "border-t border-t-blue-100/50",
-      flags?.isLast && flags.isMulti && "border-b border-b-slate-100",
+      getGroupClassName(flags),
     );
   }, [groupFlags, expandedDebugRows]);
 

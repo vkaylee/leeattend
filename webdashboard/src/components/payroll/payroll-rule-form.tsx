@@ -35,7 +35,7 @@ export function RuleBasicFields({ formData, setFormData }: RuleBasicFieldsProps)
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="space-y-3 px-1">
           <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest ml-1" htmlFor="rule-category">{t("payroll.statutory_rules.category")}</label>
-          <select className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl px-5 py-4 font-bold text-sm text-slate-700 dark:text-slate-200 focus:ring-4 focus:ring-primary-500/10 focus:bg-white dark:focus:bg-slate-900 outline-none transition-all uppercase tracking-tight shadow-sm" id="rule-category" onChange={e => { setFormData({...formData, category: e.target.value as "statutory_deduction" | "allowance" | "bonus" | "deduction"}); }} required value={formData.category}>
+          <select className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl px-5 py-4 font-bold text-sm text-slate-700 dark:text-slate-200 focus:ring-4 focus:ring-primary-500/10 focus:bg-white dark:focus:bg-slate-900 outline-none transition-all uppercase tracking-tight shadow-sm" id="rule-category" onChange={e => { setFormData({...formData, category: e.target.value}); }} required value={formData.category}>
             <option value="statutory_deduction">{t("payroll.statutory_rules.categories.statutory_deduction")}</option>
             <option value="allowance">{t("payroll.statutory_rules.categories.allowance")}</option>
             <option value="bonus">{t("payroll.statutory_rules.categories.bonus")}</option>
@@ -62,7 +62,7 @@ export function RuleBasicFields({ formData, setFormData }: RuleBasicFieldsProps)
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="space-y-3 px-1">
           <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest ml-1" htmlFor="rule-applies-to">{t("payroll.statutory_rules.applies_to")}</label>
-          <select className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl px-5 py-4 font-bold text-sm text-slate-700 dark:text-slate-200 focus:ring-4 focus:ring-primary-500/10 focus:bg-white dark:focus:bg-slate-900 outline-none transition-all uppercase tracking-tight shadow-sm" id="rule-applies-to" onChange={e => { setFormData({...formData, applies_to: e.target.value as "employee" | "employer"}); }} required value={formData.applies_to}>
+          <select className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl px-5 py-4 font-bold text-sm text-slate-700 dark:text-slate-200 focus:ring-4 focus:ring-primary-500/10 focus:bg-white dark:focus:bg-slate-900 outline-none transition-all uppercase tracking-tight shadow-sm" id="rule-applies-to" onChange={e => { setFormData({...formData, applies_to: e.target.value}); }} required value={formData.applies_to}>
             <option value="employee">{t("payroll.statutory_rules.applies.employee")}</option>
             <option value="employer">{t("payroll.statutory_rules.applies.employer")}</option>
           </select>
@@ -146,7 +146,7 @@ export function PayrollRuleForm({ onCancel, onSuccess }: PayrollRuleFormProps) {
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
-    createMutation.mutate(formData as CreatePayrollRuleDefinitionRequest);
+    createMutation.mutate(formData);
   };
 
   return (

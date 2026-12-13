@@ -40,9 +40,9 @@ export function WorkPolicySimulationPanel({
           <Typography className="text-sm font-bold text-slate-800 dark:text-slate-100" variant="h3">
             {t("payroll.work_policies.simulation_title", "Batch Impact Simulation (Read-Only)")}
           </Typography>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <Typography align={null} as="p" className="text-xs text-slate-500 dark:text-slate-400" variant={null}>
             {t("payroll.work_policies.simulation_desc", "Compares current published policy against this version on identical attendance & salary inputs without modifying payroll data.")}
-          </p>
+          </Typography>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -77,9 +77,9 @@ export function WorkPolicySimulationPanel({
       </div>
 
       {!canSimulate ? (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <Typography align={null} as="p" className="text-xs text-amber-600 dark:text-amber-400" variant={null}>
           {t("payroll.work_policies.simulation_permission_hint", "Requires payroll:sensitive:read permission to run impact simulations.")}
-        </p>
+        </Typography>
       ) : null}
 
       {result ? (

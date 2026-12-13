@@ -92,43 +92,61 @@ function IdentityInputs({
   );
 }
 
-function BasicFields(props: Props) {
-  const { activeEmployment, dateOfBirth, editingEmployee, employeeCode, fullName, hireDate, identityDisabled = false, nationalId, onDateOfBirthChange, onEmployeeCodeChange, onFullNameChange, onHireDateChange, onNationalIdChange, onPhoneChange, phone, prefillEnrollmentId, reuseMode = false, showIdentityFields = false, t } = props;
+function HireDateField({ activeEmployment, hireDate, onHireDateChange, t }: Props) {
+  return (
+    <FormField
+      data-testid="employees-form-hire-date-input"
+      defaultValue={onHireDateChange ? undefined : activeEmployment?.start_date}
+      label={t("employees.form.hire_date")}
+      name="hire_date"
+      onChange={onHireDateChange ? (e) => { onHireDateChange(e.target.value); } : undefined}
+      required
+      type="date"
+      value={onHireDateChange ? (hireDate ?? "") : undefined}
+    />
+  );
+}
+
+function NameField({ editingEmployee, fullName, onFullNameChange, reuseMode = false, t }: Props) {
+  return (
+    <FormField
+      data-testid="employees-form-name-input"
+      defaultValue={onFullNameChange ? undefined : editingEmployee?.full_name}
+      disabled={reuseMode}
+      label={t("employees.form.full_name")}
+      name="full_name"
+      onChange={onFullNameChange ? (e) => { onFullNameChange(e.target.value); } : undefined}
+      required={!reuseMode}
+      value={onFullNameChange ? (fullName ?? "") : undefined}
+    />
+  );
+}
+
+function EmployeeCodeField({ editingEmployee, employeeCode, onEmployeeCodeChange, prefillEnrollmentId, reuseMode = false, t }: Props) {
   const fallbackCode = editingEmployee?.employee_id_number ?? prefillEnrollmentId;
+  return (
+    <FormField
+      data-testid="employees-form-id-input"
+      defaultValue={onEmployeeCodeChange ? undefined : fallbackCode}
+      disabled={reuseMode}
+      inputClassName="font-mono tracking-widest"
+      label={t("employees.form.employee_id")}
+      name="employee_id_number"
+      onChange={onEmployeeCodeChange ? (e) => { onEmployeeCodeChange(e.target.value); } : undefined}
+      required={!reuseMode}
+      value={onEmployeeCodeChange ? (employeeCode ?? "") : undefined}
+    />
+  );
+}
+
+function BasicFields(props: Props) {
+  const { dateOfBirth, identityDisabled = false, nationalId, onDateOfBirthChange, onNationalIdChange, onPhoneChange, phone, reuseMode = false, showIdentityFields = false, t } = props;
 
   return (
     <>
-      <FormField
-        data-testid="employees-form-name-input"
-        defaultValue={onFullNameChange ? undefined : editingEmployee?.full_name}
-        disabled={reuseMode}
-        label={t("employees.form.full_name")}
-        name="full_name"
-        onChange={onFullNameChange ? (e) => { onFullNameChange(e.target.value); } : undefined}
-        required={!reuseMode}
-        value={onFullNameChange ? (fullName ?? "") : undefined}
-      />
-      <FormField
-        data-testid="employees-form-id-input"
-        defaultValue={onEmployeeCodeChange ? undefined : fallbackCode}
-        disabled={reuseMode}
-        inputClassName="font-mono tracking-widest"
-        label={t("employees.form.employee_id")}
-        name="employee_id_number"
-        onChange={onEmployeeCodeChange ? (e) => { onEmployeeCodeChange(e.target.value); } : undefined}
-        required={!reuseMode}
-        value={onEmployeeCodeChange ? (employeeCode ?? "") : undefined}
-      />
-      <FormField
-        data-testid="employees-form-hire-date-input"
-        defaultValue={onHireDateChange ? undefined : activeEmployment?.start_date}
-        label={t("employees.form.hire_date")}
-        name="hire_date"
-        onChange={onHireDateChange ? (e) => { onHireDateChange(e.target.value); } : undefined}
-        required
-        type="date"
-        value={onHireDateChange ? (hireDate ?? "") : undefined}
-      />
+      <NameField {...props} />
+      <EmployeeCodeField {...props} />
+      <HireDateField {...props} />
       {showIdentityFields ? (
         <IdentityInputs
           dateOfBirth={dateOfBirth}

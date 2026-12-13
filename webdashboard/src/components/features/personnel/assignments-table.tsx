@@ -149,6 +149,7 @@ export function AssignmentsTable({
   onDelete,
 }: AssignmentsTableProps) {
   const { t } = useTranslation();
+  const hasFilters = Boolean(search) || selectedStatus !== "all";
   const { formatDate } = useDateTimeFormatter();
   const {
     onClickCapture: handleHorizontalDragClick,
@@ -170,14 +171,14 @@ export function AssignmentsTable({
     return (
       <EmptyState
         action={
-          search || selectedStatus !== "all" ? (
+          hasFilters ? (
             <Button onClick={onClearFilters} variant="outline">
               {t("common.clear_filters", { defaultValue: "XÓA BỘ LỌC" })}
             </Button>
           ) : undefined
         }
         description={
-          search || selectedStatus !== "all"
+          hasFilters
             ? t("assignments.search_no_results", { defaultValue: "Không tìm thấy đợt phái cử nào khớp với điều kiện tìm kiếm." })
             : t("assignments.empty_state", { defaultValue: "Chưa có đợt phái cử nào được ghi nhận trong không gian làm việc này." })
         }
@@ -193,12 +194,12 @@ export function AssignmentsTable({
       emptyState={{
         title: t("assignments.no_assignments_found", { defaultValue: "Không tìm thấy phái cử" }),
         description:
-          search || selectedStatus !== "all"
+          hasFilters
             ? t("assignments.search_no_results", { defaultValue: "Không tìm thấy đợt phái cử nào khớp với điều kiện tìm kiếm." })
             : t("assignments.empty_state", { defaultValue: "Chưa có đợt phái cử nào được ghi nhận trong không gian làm việc này." }),
         icon: <Briefcase size={48} />,
         action:
-          search || selectedStatus !== "all" ? (
+          hasFilters ? (
             <Button onClick={onClearFilters} variant="outline">
               {t("common.clear_filters", { defaultValue: "XÓA BỘ LỌC" })}
             </Button>

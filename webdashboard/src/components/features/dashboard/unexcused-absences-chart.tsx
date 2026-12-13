@@ -22,7 +22,7 @@ import {
     DashboardChartLoading,
 } from "@/components/features/dashboard/dashboard-chart-state";
 import { DashboardDateRange } from "@/components/features/dashboard/dashboard-date-range";
-import { getDefaultDateRange } from "@/components/features/dashboard/dashboard-hr-shared";
+import { getDefaultDateRange } from "@/components/features/dashboard/dashboard-hr-utils";
 import { useDashboardChartError } from "@/components/features/dashboard/use-dashboard-chart-error";
 import Button from "@/components/ui/button";
 import { Typography } from "@/components/ui/typography";

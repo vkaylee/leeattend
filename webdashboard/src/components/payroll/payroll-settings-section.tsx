@@ -25,7 +25,7 @@ import {
   type WorkPolicyValidationResponse,
   type WorkPolicyVersionFields,
 } from "@/lib/api/payroll";
-import { payrollKeys } from "@/lib/query-keys";
+import { createQueryKey, payrollKeys } from "@/lib/query-keys";
 
 import { WorkPolicyGroupList } from "./work-policy-group-list";
 import { WorkPolicyMembershipsPanel } from "./work-policy-memberships-panel";
@@ -85,7 +85,7 @@ export default function PayrollSettingsSection({ onDirtyChange }: PayrollSetting
   });
 
   const { data: relationshipOptions = [] } = useQuery({
-    queryKey: ["work-policy-employee-relationships"],
+    queryKey: createQueryKey("work-policy-employee-relationships"),
     queryFn: async () => {
       const resp = await fetchEmployees(1, 100);
       const items = resp?.data ?? [];
@@ -93,7 +93,7 @@ export default function PayrollSettingsSection({ onDirtyChange }: PayrollSetting
         items.map(async (emp) => {
           try {
             const rels = await fetchEmployeeRelationships(emp.id);
-            const active = rels.find((r) => r.status === "active") ?? rels[0];
+            const active = rels.find((r) => r.status === "active") ?? rels.at(0);
             if (!active) return null;
             return { id: active.id, label: `${emp.employee_id_number} — ${emp.full_name}` };
           } catch {

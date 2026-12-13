@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { toISODate } from "@/components/features/dashboard/dashboard-hr-shared";
+import { toISODate } from "@/components/features/dashboard/dashboard-hr-utils";
 import { Typography } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
 

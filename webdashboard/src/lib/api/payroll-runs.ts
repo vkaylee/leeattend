@@ -139,7 +139,15 @@ export async function fetchPayrollCalculationRuns(employmentId: string, year: nu
   return response;
 }
 
-export async function fetchPayrollImpact(employmentId: string, year: number, month: number, beforeRunId: string, afterRunId: string): Promise<PayrollImpactResponse> {
+export interface PayrollImpactOptions {
+  afterRunId: string;
+  beforeRunId: string;
+  employmentId: string;
+  month: number;
+  year: number;
+}
+
+export async function fetchPayrollImpact({ employmentId, year, month, beforeRunId, afterRunId }: PayrollImpactOptions): Promise<PayrollImpactResponse> {
   const { data: response } = await fetch<PayrollImpactResponse>("GET", "/api/v1/employments/{id}/payroll/impact", {
     params: { path: { id: employmentId }, query: { year, month, before_run_id: beforeRunId, after_run_id: afterRunId } },
   });

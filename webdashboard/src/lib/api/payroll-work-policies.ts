@@ -19,7 +19,7 @@ import { fetchSalaryComponents } from "./payroll-runs";
 import { fetchWorkingPatterns } from "./working-patterns";
 
 interface PaginatedResponse<T> {
-  data: T[];
+  data?: T[] | null;
   limit: number;
   page: number;
   total: number;
@@ -48,7 +48,7 @@ export async function fetchWorkPolicyReferenceOptions(): Promise<{
 }
 
 export async function fetchWorkPolicyGroups(): Promise<WorkPolicyGroupSummary[]> {
-  const { data } = await fetch<PaginatedResponse<WorkPolicyGroupSummary>>("GET", "/api/v1/payroll/work-policy-groups", {
+  const { data } = await fetch<PaginatedResponse<WorkPolicyGroupSummary> | null>("GET", "/api/v1/payroll/work-policy-groups", {
     params: { query: { page: 1, limit: 100 } },
   });
   return data?.data ?? [];
@@ -60,7 +60,7 @@ export async function createWorkPolicyGroup(body: CreateWorkPolicyGroupRequest):
 }
 
 export async function fetchWorkPolicyGroupVersions(groupId: string, status?: WorkPolicyVersionStatus): Promise<WorkPolicyVersion[]> {
-  const { data } = await fetch<PaginatedResponse<WorkPolicyVersion>>("GET", "/api/v1/payroll/work-policy-groups/{group_id}/versions", {
+  const { data } = await fetch<PaginatedResponse<WorkPolicyVersion> | null>("GET", "/api/v1/payroll/work-policy-groups/{group_id}/versions", {
     params: { path: { group_id: groupId }, query: { page: 1, limit: 100, ...(status ? { status } : {}) } },
   });
   return data?.data ?? [];
@@ -104,7 +104,7 @@ export async function publishWorkPolicyVersion(
 }
 
 export async function fetchWorkPolicyMemberships(groupId: string): Promise<WorkPolicyMembership[]> {
-  const { data } = await fetch<WorkPolicyMembership[]>("GET", "/api/v1/payroll/work-policy-groups/{group_id}/memberships", {
+  const { data } = await fetch<WorkPolicyMembership[] | null>("GET", "/api/v1/payroll/work-policy-groups/{group_id}/memberships", {
     params: { path: { group_id: groupId } },
   });
   return data ?? [];

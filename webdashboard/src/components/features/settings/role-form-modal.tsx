@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 
 import Button from "@/components/ui/button";
 import Modal from "@/components/ui/modal";
@@ -21,24 +21,30 @@ const AVAILABLE_COLORS = [
   { id: "cyan", label: "Cyan", class: "bg-cyan-500" },
 ];
 
+function initialRoleDraft(editingRole: RoleFormModalProps["editingRole"]) {
+  return {
+    name: editingRole?.name ?? "",
+    description: editingRole?.description ?? "",
+    color: editingRole?.color ?? "slate",
+  };
+}
+
+function useRoleDraft(isOpen: boolean, editingRole: RoleFormModalProps["editingRole"]) {
+  const [draft, setDraft] = useState(() => initialRoleDraft(isOpen ? editingRole : null));
+  const [previousProps, setPreviousProps] = useState({ editingRole, isOpen });
+
+  if (previousProps.editingRole !== editingRole || previousProps.isOpen !== isOpen) {
+    setPreviousProps({ editingRole, isOpen });
+    if (isOpen) setDraft(initialRoleDraft(editingRole));
+  }
+
+  return { draft, setDraft };
+}
+
 export default function RoleFormModal({ isOpen, onClose, editingRole }: RoleFormModalProps) {
   const { createRole, updateRole, isCreating, isUpdating } = useOrganizationRoles();
-  
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [color, setColor] = useState("slate");
-
-  useEffect(() => {
-    if (editingRole && isOpen) {
-      setName(editingRole.name);
-      setDescription(editingRole.description ?? "");
-      setColor(editingRole.color ?? "slate");
-    } else if (isOpen) {
-      setName("");
-      setDescription("");
-      setColor("slate");
-    }
-  }, [editingRole, isOpen]);
+  const { draft, setDraft } = useRoleDraft(isOpen, editingRole);
+  const { name, description, color } = draft;
 
   const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
@@ -65,7 +71,7 @@ export default function RoleFormModal({ isOpen, onClose, editingRole }: RoleForm
             className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all"
             id="role-name"
  
-            onChange={(e) => { setName(e.target.value); }}
+            onChange={(e) => { setDraft((previous) => ({ ...previous, name: e.target.value })); }}
             placeholder="e.g. Finance Manager"
             required
             value={name}
@@ -78,7 +84,7 @@ export default function RoleFormModal({ isOpen, onClose, editingRole }: RoleForm
             className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all resize-none"
  
             id="role-desc"
-            onChange={(e) => { setDescription(e.target.value); }}
+            onChange={(e) => { setDraft((previous) => ({ ...previous, description: e.target.value })); }}
             placeholder="What can this role do?"
             rows={3}
             value={description}
@@ -96,7 +102,7 @@ export default function RoleFormModal({ isOpen, onClose, editingRole }: RoleForm
                   color === c.id ? "ring-4 ring-offset-2 ring-primary-500/30 dark:ring-offset-slate-900 scale-110" : "hover:scale-110"
                 )}
                 key={c.id}
-                onClick={() => { setColor(c.id); }}
+                onClick={() => { setDraft((previous) => ({ ...previous, color: c.id })); }}
                 title={c.label}
                 type="button"
                 variant="ghost"

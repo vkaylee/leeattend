@@ -67,6 +67,56 @@ const typeColorStyles: Record<
   },
 };
 
+function ApprovalImpact({ impact }: { impact: UnifiedApprovalItem["impact"] }) {
+  if (!impact || !(impact.colleaguesAwayCount > 0)) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full",
+        impact.isHighImpact
+          ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+          : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+      )}
+    >
+      {impact.colleaguesAwayCount} người nghỉ cùng ngày
+    </span>
+  );
+}
+
+function ApprovalSummary({ item }: { item: UnifiedApprovalItem }) {
+  const { badge } = typeColorStyles[item.type];
+  return (
+    <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+          {item.requester.name}
+        </span>
+        {!!item.requester.idNumber && (
+          <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
+            #{item.requester.idNumber}
+          </span>
+        )}
+        {!!item.requester.departmentName && (
+          <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium truncate max-w-[150px]">
+            {item.requester.departmentName}
+          </span>
+        )}
+        <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full border", badge)}>
+          {item.title}
+        </span>
+      </div>
+      <Typography className="text-xs text-slate-600 dark:text-slate-400 font-medium truncate" variant="p">
+        {item.subtitle}
+      </Typography>
+      {!!item.details.reason && (
+        <Typography className="text-xs text-slate-500 dark:text-slate-500 italic line-clamp-1" variant="p">
+          &quot;{item.details.reason}&quot;
+        </Typography>
+      )}
+    </div>
+  );
+}
+
 export function ApprovalItemRow({
   item,
   isSelected,
@@ -77,7 +127,7 @@ export function ApprovalItemRow({
   isProcessing = false,
 }: ApprovalItemRowProps) {
   const { t } = useTranslation();
-  const { badge, iconBg } = typeColorStyles[item.type];
+  const { iconBg } = typeColorStyles[item.type];
   const isPending = item.status === "pending";
 
   const handleRowClick = (e: React.MouseEvent) => {
@@ -144,42 +194,7 @@ export function ApprovalItemRow({
           {typeIconMap[item.type]}
         </div>
 
-        {/* Requester & Summary info */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-              {item.requester.name}
-            </span>
-            {!!item.requester.idNumber && (
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                #{item.requester.idNumber}
-              </span>
-            )}
-            {!!item.requester.departmentName && (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium truncate max-w-[150px]">
-                {item.requester.departmentName}
-              </span>
-            )}
-            <span
-              className={cn(
-                "text-[11px] font-semibold px-2 py-0.5 rounded-full border",
-                badge
-              )}
-            >
-              {item.title}
-            </span>
-          </div>
-
-          <Typography className="text-xs text-slate-600 dark:text-slate-400 font-medium truncate" variant="p">
-            {item.subtitle}
-          </Typography>
-
-          {!!item.details.reason && (
-            <Typography className="text-xs text-slate-500 dark:text-slate-500 italic line-clamp-1" variant="p">
-              &quot;{item.details.reason}&quot;
-            </Typography>
-          )}
-        </div>
+        <ApprovalSummary item={item} />
       </div>
 
       {/* Right: Date, Impact Badge & Quick Inline Actions */}
@@ -188,18 +203,7 @@ export function ApprovalItemRow({
           <Typography className="text-xs font-semibold text-slate-800 dark:text-slate-200" variant="p">
             {item.targetDate}
           </Typography>
-          {!!item.impact && item.impact.colleaguesAwayCount > 0 && (
-            <span
-              className={cn(
-                "inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full",
-                item.impact.isHighImpact
-                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                  : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              )}
-            >
-              {item.impact.colleaguesAwayCount} người nghỉ cùng ngày
-            </span>
-          )}
+          <ApprovalImpact impact={item.impact} />
         </div>
 
         {/* Quick inline action buttons (if pending) */}

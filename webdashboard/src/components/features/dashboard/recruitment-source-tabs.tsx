@@ -4,7 +4,6 @@ import {
     Bar,
     BarChart,
     CartesianGrid,
-    Cell,
     Legend,
     Line,
     LineChart,
@@ -21,7 +20,7 @@ import { ChartTableTwin, type ChartTableColumn } from "@/components/features/das
 import {
     HR_CHART_TOOLTIP_STYLE as TOOLTIP_STYLE,
     type TranslateFn,
-} from "@/components/features/dashboard/dashboard-hr-shared";
+} from "@/components/features/dashboard/dashboard-hr-utils";
 import { Typography } from "@/components/ui/typography";
 import { colorByEntityWithKnown } from "@/lib/stable-colors";
 
@@ -34,6 +33,10 @@ const SOURCE_TYPE_COLORS: Record<string, string> = {
 };
 
 const HIRES_TREND_COLOR = "#6366f1";
+
+function getRankingFill(rows: { fill: string }[], index: number | null | undefined) {
+    return rows[index ?? 0]?.fill;
+}
 
 export function RecruitmentOverviewTab({
     data,
@@ -271,9 +274,7 @@ export function RecruitmentRankingTab({ data, t }: { data: RecruitmentEffectiven
                         <Legend
                             wrapperStyle={{ fontSize: "9px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.15em" }}
                         />
-                        <Bar dataKey="value" radius={[0, 8, 8, 0]} shape={(props) => <Rectangle {...props} fill={chartData[props.index ?? 0]?.fill} />}>
-                            {chartData.map((row) => <Cell fill={row.fill} key={row.name} />)}
-                        </Bar>
+                        <Bar dataKey="value" radius={[0, 8, 8, 0]} shape={(props) => <Rectangle {...props} fill={getRankingFill(chartData, props.index)} />} />
                     </BarChart>
                 </ResponsiveContainer>
             </div>

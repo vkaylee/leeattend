@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import Button from "@/components/ui/button";
+import { Typography } from "@/components/ui/typography";
 
 import {
   getBreakValidation,
@@ -142,14 +143,14 @@ function IntervalDraftEditor({
       </div>
 
       {isInvalidFixedBreak ? (
-        <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+        <Typography className="text-xs leading-4 text-red-600 dark:text-red-400 [&:not(:first-child)]:mt-0" role="alert" variant="p">
           {t(`shifts.modal.${breakValidation.key}`, "Please check the work and break times.")}
-        </p>
+        </Typography>
       ) : null}
       {intervalRange && intervalRange.end <= intervalRange.start ? (
-        <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+        <Typography className="text-xs leading-4 text-red-600 dark:text-red-400 [&:not(:first-child)]:mt-0" role="alert" variant="p">
           {t("shifts.messages.interval_order", "Work period end must be after its start.")}
-        </p>
+        </Typography>
       ) : null}
     </fieldset>
   );

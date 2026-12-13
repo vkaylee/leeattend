@@ -14,6 +14,8 @@ import { useAllEmployees } from "@/hooks/use-employees";
 import { lifecycleKeys, useLifecycleTemplates } from "@/hooks/use-lifecycle";
 import { createLifecycleChecklist, type Employee, type LifecycleChecklistTemplate } from "@/lib/api";
 
+import { formatChecklistTypeLabel } from "./lifecycle-formatters";
+
 const assignSchema = z.object({
   employment_id: z.string().min(1, "Vui lòng chọn nhân sự có hợp đồng lao động đang hoạt động"),
   template_id: z.string().min(1, "Vui lòng chọn mẫu quy trình checklist"),
@@ -73,21 +75,6 @@ interface AssignmentFormActionsProps {
   isPending: boolean;
   onClose: () => void;
   t: Translate;
-}
-
-export function formatChecklistTypeLabel(type: string, t: Translate): string {
-  switch (type.toLowerCase()) {
-    case "onboarding":
-      return t("lifecycle.types.onboarding", { defaultValue: "Tiếp nhận nhân sự mới (Onboarding)" });
-    case "offboarding":
-      return t("lifecycle.types.offboarding", { defaultValue: "Bàn giao nghỉ việc (Offboarding)" });
-    case "probation_end":
-      return t("lifecycle.types.probation", { defaultValue: "Đánh giá hết thử việc (Probation)" });
-    case "transfer":
-      return t("lifecycle.types.transfer", { defaultValue: "Điều chuyển vị trí / luân chuyển (Transfer)" });
-    default:
-      return type.toUpperCase();
-  }
 }
 
 function EmployeeSelector({ employees, onChange, selectedEmployeeId, t }: EmployeeSelectorProps) {

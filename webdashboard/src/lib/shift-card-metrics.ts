@@ -94,6 +94,10 @@ function toSegments(
   }));
 }
 
+function hasValidRange(start: string, end: string, startMin: number, endMin: number): boolean {
+  return Boolean(start && end) && Number.isFinite(startMin) && Number.isFinite(endMin);
+}
+
 function measureInterval(interval: ShiftInterval): ShiftIntervalMetrics {
   const startTime = interval.start_time;
   const endTime = interval.end_time;
@@ -101,9 +105,7 @@ function measureInterval(interval: ShiftInterval): ShiftIntervalMetrics {
   const breakEnd = interval.break_end ?? "";
   const startMin = timeToMinutes(startTime);
   const endMin = timeToMinutes(endTime);
-  const hasValidWorkRange = Boolean(startTime && endTime)
-    && Number.isFinite(startMin)
-    && Number.isFinite(endMin);
+  const hasValidWorkRange = hasValidRange(startTime, endTime, startMin, endMin);
   const isFixedBreak = Boolean(breakStart && breakEnd);
   const breakStartMin = timeToMinutes(breakStart);
   const breakEndMin = timeToMinutes(breakEnd);

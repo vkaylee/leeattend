@@ -35,6 +35,17 @@ viewMode: ViewMode;
 weekDays: Date[];  }
 
 
+function isMonthlyQueryEnabled({ viewMode, monthStart, monthEnd, canReadSchedules, canReadEmployees, selectedEmploymentIds }: {
+  canReadEmployees: boolean;
+  canReadSchedules: boolean;
+  monthEnd?: Date;
+  monthStart?: Date;
+  selectedEmploymentIds: string[];
+  viewMode: ViewMode;
+}) {
+  return viewMode === "month" && !!monthStart && !!monthEnd && canReadSchedules && (!canReadEmployees || selectedEmploymentIds.length > 0);
+}
+
 export function useShiftData({
   startOfWeek,
   weekDays,
@@ -67,9 +78,11 @@ export function useShiftData({
     error: scheduleError,
   } = useQuery<EmployeeSchedule[]>({
     queryKey: createQueryKey("schedules", format(startOfWeek, 'yyyy-MM-dd'), selectedEmploymentId),
-    queryFn: () => fetchSchedules(format(weekDays[0], 'yyyy-MM-dd'),
-    format(weekDays[6], 'yyyy-MM-dd'),
-    selectedEmploymentId ? [selectedEmploymentId] : undefined),
+    queryFn: () => fetchSchedules({
+      startDate: format(weekDays[0], 'yyyy-MM-dd'),
+      endDate: format(weekDays[6], 'yyyy-MM-dd'),
+      employmentIds: selectedEmploymentId ? [selectedEmploymentId] : undefined,
+    }),
     enabled: viewMode !== "week" || !!selectedEmploymentId,
   });
 
@@ -102,12 +115,14 @@ export function useShiftData({
       if (!monthStart || !monthEnd) {
         return Promise.resolve([]);
       }
-      return fetchSchedules(format(monthStart, 'yyyy-MM-dd'),
-      format(monthEnd, 'yyyy-MM-dd'),
-      selectedEmploymentIds.length > 0 ? selectedEmploymentIds : undefined,
-      coverageFilter);
+      return fetchSchedules({
+        startDate: format(monthStart, 'yyyy-MM-dd'),
+        endDate: format(monthEnd, 'yyyy-MM-dd'),
+        employmentIds: selectedEmploymentIds.length > 0 ? selectedEmploymentIds : undefined,
+        coverage: coverageFilter,
+      });
     },
-    enabled: viewMode === "month" && !!monthStart && !!monthEnd && canReadSchedules && (!canReadEmployees || selectedEmploymentIds.length > 0),
+    enabled: isMonthlyQueryEnabled({ viewMode, monthStart, monthEnd, canReadSchedules, canReadEmployees, selectedEmploymentIds }),
   });
 
   const { data: history } = useQuery<AssignmentHistory[]>({

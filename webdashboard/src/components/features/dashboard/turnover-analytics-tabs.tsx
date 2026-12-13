@@ -20,7 +20,7 @@ import { ChartTableTwin, type ChartTableColumn } from "@/components/features/das
 import {
     HR_CHART_TOOLTIP_STYLE as TOOLTIP_STYLE,
     type TranslateFn,
-} from "@/components/features/dashboard/dashboard-hr-shared";
+} from "@/components/features/dashboard/dashboard-hr-utils";
 import { Typography } from "@/components/ui/typography";
 import { colorByEntity } from "@/lib/stable-colors";
 

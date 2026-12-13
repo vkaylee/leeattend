@@ -26,6 +26,25 @@ interface SectionDefinition {
   titleKey: string;
 }
 
+function filterSettingsGroup(items: SettingItem[], cleanSearch: string): SettingItem[] {
+  if (!cleanSearch) return items;
+  return items.filter((item) => {
+    const labelMatch = removeDiacritics(item.label.toLowerCase()).includes(cleanSearch);
+    const descMatch = removeDiacritics((item.description || "").toLowerCase()).includes(cleanSearch);
+    return labelMatch || descMatch;
+  });
+}
+
+function useSettingsSections(cleanSearch: string) {
+  const { organizationGroup, accessGroup, operationsGroup, systemGroup } = useSettingsNav();
+  return useMemo((): SectionDefinition[] => [
+    { id: "organization", testId: "settings-section-organization", titleKey: "settings.layout.organization", defaultTitle: "Tổ chức & Nhân sự", items: filterSettingsGroup(organizationGroup, cleanSearch) },
+    { id: "access", testId: "settings-section-access", titleKey: "settings.layout.access", defaultTitle: "Phân quyền & Tài khoản", items: filterSettingsGroup(accessGroup, cleanSearch) },
+    { id: "operations", testId: "settings-section-operations", titleKey: "settings.layout.operations", defaultTitle: "Vận hành & Nghiệp vụ", items: filterSettingsGroup(operationsGroup, cleanSearch) },
+    { id: "system", testId: "settings-section-system", titleKey: "settings.layout.security_system", defaultTitle: "Bảo mật & Hệ thống", items: filterSettingsGroup(systemGroup, cleanSearch) },
+  ].filter((section) => section.items.length > 0), [cleanSearch, organizationGroup, accessGroup, operationsGroup, systemGroup]);
+}
+
 export const SettingsSidebar = memo(function SettingsSidebar({
   className,
   onItemClick,
@@ -34,60 +53,13 @@ export const SettingsSidebar = memo(function SettingsSidebar({
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
 
-  const { organizationGroup, accessGroup, operationsGroup, systemGroup } =
-    useSettingsNav();
-
   // Normalize search for Vietnamese diacritics
   const cleanSearch = useMemo(
     () => removeDiacritics(searchTerm.trim().toLowerCase()),
     [searchTerm]
   );
 
-  const sections: SectionDefinition[] = useMemo(() => {
-    const filterGroup = (items: SettingItem[]): SettingItem[] => {
-      if (!cleanSearch) return items;
-      return items.filter((item) => {
-        const labelMatch = removeDiacritics(item.label.toLowerCase()).includes(
-          cleanSearch
-        );
-        const descMatch = removeDiacritics(
-          (item.description || "").toLowerCase()
-        ).includes(cleanSearch);
-        return labelMatch || descMatch;
-      });
-    };
-
-    return [
-      {
-        id: "organization",
-        testId: "settings-section-organization",
-        titleKey: "settings.layout.organization",
-        defaultTitle: "Tổ chức & Nhân sự",
-        items: filterGroup(organizationGroup),
-      },
-      {
-        id: "access",
-        testId: "settings-section-access",
-        titleKey: "settings.layout.access",
-        defaultTitle: "Phân quyền & Tài khoản",
-        items: filterGroup(accessGroup),
-      },
-      {
-        id: "operations",
-        testId: "settings-section-operations",
-        titleKey: "settings.layout.operations",
-        defaultTitle: "Vận hành & Nghiệp vụ",
-        items: filterGroup(operationsGroup),
-      },
-      {
-        id: "system",
-        testId: "settings-section-system",
-        titleKey: "settings.layout.security_system",
-        defaultTitle: "Bảo mật & Hệ thống",
-        items: filterGroup(systemGroup),
-      },
-    ].filter((s) => s.items.length > 0);
-  }, [cleanSearch, organizationGroup, accessGroup, operationsGroup, systemGroup]);
+  const sections = useSettingsSections(cleanSearch);
 
   return (
     <aside
