@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import React from "react";
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+import { fetchShifts } from "@/lib/api";
 
 import {
   getBreakValidation,
@@ -143,6 +145,25 @@ describe("useShiftEditor", () => {
       expect(result.current.shiftName).toBe("Morning Shift");
       expect(result.current.isDirty).toBe(true);
       expect(result.current.isSaveDisabled).toBe(false);
+    });
+  });
+
+  describe("edit mode", () => {
+    it("uses a default interval when the API omits intervals", async () => {
+      vi.mocked(fetchShifts).mockResolvedValue([{
+        id: "shift-1",
+        name: "Existing shift",
+        is_active: true,
+        created_at: "2026-01-01",
+        updated_at: "2026-01-01",
+      }]);
+      const { result } = renderHook(() => useShiftEditor("shift-1"), {
+        wrapper: createWrapper(),
+      });
+
+      await waitFor(() => { expect(result.current.shiftName).toBe("Existing shift"); });
+      expect(result.current.intervalDrafts).toHaveLength(1);
+      expect(result.current.intervalDrafts[0]).toMatchObject({ startTime: "08:00", endTime: "17:00" });
     });
   });
 

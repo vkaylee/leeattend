@@ -16,6 +16,59 @@ export interface UseFileUploadOptions {
   ownerType: string;
 }
 
+type PresignedResponse = {
+  file?: FileRecord | null;
+  upload_url?: string | null;
+} | null | undefined;
+
+function putPresignedFile({ file, uploadUrl, setProgress, t }: {
+  file: File;
+  uploadUrl: string;
+  setProgress: (progress: number) => void;
+  t: (key: string) => string;
+}) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(t('errors.s3_upload_failed')));
+    };
+    xhr.onerror = () => { reject(new Error(t('errors.network_error'))); };
+    xhr.send(file);
+  });
+}
+
+async function requestPresignedUpload({ file, category, ownerId, ownerType, t }: {
+  file: File;
+  category: string;
+  ownerId: string;
+  ownerType: string;
+  t: (key: string) => string;
+}) {
+  try {
+    const { data } = await client.POST<PresignedResponse>("/api/v1/files/presigned", {
+      body: {
+        category,
+        file_name: file.name,
+        file_size: file.size,
+        mime_type: file.type || "application/octet-stream",
+        owner_id: ownerId,
+        owner_type: ownerType,
+      } satisfies components["schemas"]["CreateUploadUrlRequest"],
+    });
+    if (!data?.file || !data.upload_url) throw new Error(t("errors.presigned_url_failed"));
+    return { file: data.file, upload_url: data.upload_url };
+  } catch (err) {
+    const uploadErr = err as { message?: string } | null | undefined;
+    throw new Error(uploadErr?.message ?? t("errors.presigned_url_failed"));
+  }
+}
+
 export function useFileUpload({
   category,
   ownerType,
@@ -56,54 +109,11 @@ export function useFileUpload({
           throw new Error(message);
         }
       } else {
-        // Presigned URL upload uses typed backend request and response contracts.
-        let presignedData: components["schemas"]["CreateUploadUrlResponse"];
-        try {
-          const { data } = await client.POST<components["schemas"]["CreateUploadUrlResponse"]>(
-            "/api/v1/files/presigned",
-            {
-              body: {
-                category: category,
-                file_name: file.name,
-                file_size: file.size,
-                mime_type: file.type || "application/octet-stream",
-                owner_id: ownerId,
-                owner_type: ownerType,
-              } satisfies components["schemas"]["CreateUploadUrlRequest"],
-            },
-          );
-          if (!data?.file || !data.upload_url) throw new Error(t("errors.presigned_url_failed"));
-          presignedData = data;
-        } catch (err) {
-          const uploadErr: { message?: string } | null | undefined = err as { message?: string } | null | undefined;
-          throw new Error(uploadErr?.message ?? t("errors.presigned_url_failed"));
-        }
-
-        const { file: dbFile, upload_url } = presignedData;
-
-        // Use XMLHttpRequest for accurate upload progress tracking to S3
-        await new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open('PUT', upload_url, true);
-            xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable) {
-                    setProgress(Math.round((e.loaded / e.total) * 100));
-                }
-            };
-
-            xhr.onload = () => {
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    resolve(true);
-                } else {
-                    reject(new Error(t('errors.s3_upload_failed')));
-                }
-            };
-
-            xhr.onerror = () => { reject(new Error(t('errors.network_error'))); };
-            xhr.send(file);
+        const { file: dbFile, upload_url } = await requestPresignedUpload({
+          file, category, ownerId, ownerType, t,
         });
+
+        await putPresignedFile({ file, uploadUrl: upload_url, setProgress, t });
 
         return dbFile;
       }

@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useBlocker, useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowLeft, BriefcaseBusiness, Info, UserCircle } from "lucide-react";
+import { BriefcaseBusiness, Info, UserCircle } from "lucide-react";
 import React, { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,6 @@ import type { CreateEmployeeRequest, CreateEmployeeTenureRequest, EmployeeMatchC
 
 import EmployeeFormInputs from "@/components/features/employees/employee-form-inputs";
 import EmployeeIdentityPreflightPanel from "@/components/features/employees/employee-identity-preflight-panel";
-import Button from "@/components/ui/button";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Typography } from "@/components/ui/typography";
@@ -19,7 +18,10 @@ import { ApiError } from "@/lib/api/errors";
 import { isFeatureEnabled, useFeatureFlagVersion } from "@/lib/feature-flags";
 import { createQueryKey, employeeKeys } from "@/lib/query-keys";
 import { useEmployeeIdentityPreflight } from "@/pages/employees/hooks/use-employee-identity-preflight";
+import { useInvalidateStaging } from "@/pages/employees/hooks/use-invalidate-staging";
 import { useLocations } from "@/pages/settings/hooks/use-locations";
+
+import { EmployeeCreateHeader } from "./components/employee-create-header";
 
 interface EmployeeCreateSearch {
   enrollment_id?: string;
@@ -31,10 +33,14 @@ function normalizeOptionalField(raw: string): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function isPreflightBlocked(status: ReturnType<typeof useEmployeeIdentityPreflight>["status"], softAcknowledged: boolean) {
+  return status === "hard" || status === "loading" || status === "stale" || (status === "soft" && !softAcknowledged);
+}
+
 function useEmployeeCreateController(search: EmployeeCreateSearch) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const invalidateStaging = useInvalidateStaging();
   const toast = useToast();
   useFeatureFlagVersion();
   const { hasPermission } = useMyPermissions();
@@ -60,14 +66,6 @@ function useEmployeeCreateController(search: EmployeeCreateSearch) {
   const submitGuardRef = useRef(false);
 
   const preflight = useEmployeeIdentityPreflight({ enabled: canMatchIdentity, fullName, dateOfBirth, phone, nationalId });
-
-  const invalidateStaging = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: createQueryKey("staging-logs") }),
-      queryClient.invalidateQueries({ queryKey: createQueryKey("staging-logs-count") }),
-      queryClient.invalidateQueries({ queryKey: createQueryKey("attendance-raw-logs") }),
-    ]);
-  }, [queryClient]);
 
   const finishWithEmployee = useCallback(async (employeeId: string) => {
     if (search.staging_log_id) {
@@ -139,11 +137,7 @@ function useEmployeeCreateController(search: EmployeeCreateSearch) {
   }, [invalidateStaging, isResolvingStaging, navigate, search.staging_log_id, t, toast]);
 
   const isPending = createMutation.isPending || reuseTenureMutation.isPending || isResolvingStaging;
-  const isBlockedForCreate =
-    preflight.status === "hard" ||
-    preflight.status === "loading" ||
-    preflight.status === "stale" ||
-    (preflight.status === "soft" && !softAcknowledged);
+  const isBlockedForCreate = isPreflightBlocked(preflight.status, softAcknowledged);
   const isSubmitDisabled = isPending || (!selectedReuseCandidate && isBlockedForCreate);
 
   const submitReuse = () => {
@@ -223,30 +217,7 @@ export default function EmployeeCreatePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 pb-20 animate-in fade-in duration-500 sm:px-6">
-      <header className="flex flex-col gap-5 border-b border-slate-200/80 pb-6 dark:border-slate-800/80 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <Button aria-label={ctrl.t("common.back", { defaultValue: "Quay lại" })} className="shrink-0 p-3" onClick={ctrl.handleCancel} size="icon" type="button" variant="ghost">
-            <ArrowLeft size={18} />
-          </Button>
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-primary-200/70 bg-primary-50 text-primary-600 dark:border-primary-800/60 dark:bg-primary-950/50 dark:text-primary-400">
-              <UserCircle aria-hidden="true" size={22} />
-            </div>
-            <div className="min-w-0">
-              <Typography className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100" tabIndex={-1} variant="h1">{ctrl.t("employees.form.add_title")}</Typography>
-              <Typography className="mt-1 text-sm text-slate-500 dark:text-slate-400" variant="p">{ctrl.t("employees.form.subtitle")}</Typography>
-            </div>
-          </div>
-        </div>
-        <div className="grid w-full grid-cols-2 gap-3 lg:w-auto">
-          <Button onClick={ctrl.handleCancel} size="lg" type="button" variant="outline">{ctrl.t("employees.form.cancel").toUpperCase()}</Button>
-          <Button data-testid="save-employee-btn" disabled={ctrl.isSubmitDisabled} form="employee-create-form" loading={ctrl.isPending} size="lg" type="submit" variant="secondary">
-            {ctrl.selectedReuseCandidate
-              ? ctrl.t("employees.preflight.confirm_reuse_submit", { defaultValue: "Tạo giai đoạn mới" }).toUpperCase()
-              : ctrl.t("employees.form.save").toUpperCase()}
-          </Button>
-        </div>
-      </header>
+      <EmployeeCreateHeader isPending={ctrl.isPending} isSubmitDisabled={ctrl.isSubmitDisabled} onCancel={ctrl.handleCancel} reuseSelected={Boolean(ctrl.selectedReuseCandidate)} />
 
       {hasStagingPrefill ? (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200" data-testid="staging-prefill-notice" role="status">

@@ -25,6 +25,56 @@ interface WorkPolicyMembershipsPanelProps {
   relationshipOptions: RelationshipOption[];
 }
 
+function MembershipList({
+  canManage,
+  isLoading,
+  memberships,
+  onOpenTransfer,
+  otherGroups,
+  relationshipOptions,
+}: Pick<WorkPolicyMembershipsPanelProps, "canManage" | "isLoading" | "memberships" | "relationshipOptions"> & {
+  onOpenTransfer: (relationshipId: string) => void;
+  otherGroups: WorkPolicyGroupSummary[];
+}) {
+  const { t } = useTranslation();
+  const labelByRelId = new Map(relationshipOptions.map((option) => [option.id, option.label]));
+
+  if (isLoading) {
+    return <Typography align={null} as="p" className="text-xs text-slate-400 dark:text-slate-400" variant={null}>{t("common.loading", "Loading...")}</Typography>;
+  }
+  if (memberships.length === 0) {
+    return <Typography align={null} as="p" className="text-xs italic text-slate-400 dark:text-slate-400" variant={null}>{t("payroll.work_policies.no_memberships", "No relationships assigned to this group yet.")}</Typography>;
+  }
+
+  return (
+    <div className="divide-y divide-slate-100 rounded-xl border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+      {memberships.map((membership) => (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs" key={membership.id}>
+          <div>
+            <div className="font-semibold text-slate-800 dark:text-slate-100">
+              {labelByRelId.get(membership.employment_relationship_id) ?? membership.employment_relationship_id}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500">
+              {membership.effective_from} → {membership.effective_to ?? t("common.present", "Present")}
+            </div>
+          </div>
+          {canManage && otherGroups.length > 0 ? (
+            <Button
+              data-testid={`wp-open-transfer-${membership.employment_relationship_id}`}
+              onClick={() => { onOpenTransfer(membership.employment_relationship_id); }}
+              size="sm"
+              variant="outline"
+            >
+              <ArrowRightLeft className="mr-1 h-3.5 w-3.5" />
+              {t("payroll.work_policies.transfer", "Transfer")}
+            </Button>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function WorkPolicyMembershipsPanel({
   allGroups,
   canManage,
@@ -48,7 +98,6 @@ export function WorkPolicyMembershipsPanel({
   const [transferTargetGroupId, setTransferTargetGroupId] = useState("");
   const [transferDate, setTransferDate] = useState(today);
 
-  const labelByRelId = new Map(relationshipOptions.map((o) => [o.id, o.label]));
   const otherGroups = allGroups.filter((g) => g.id !== currentGroupId);
 
   return (
@@ -105,40 +154,17 @@ export function WorkPolicyMembershipsPanel({
         </form>
       ) : null}
 
-      {isLoading ? (
-        <Typography align={null} as="p" className="text-xs text-slate-400 dark:text-slate-400" variant={null}>{t("common.loading", "Loading...")}</Typography>
-      ) : memberships.length === 0 ? (
-        <Typography align={null} as="p" className="text-xs italic text-slate-400 dark:text-slate-400" variant={null}>{t("payroll.work_policies.no_memberships", "No relationships assigned to this group yet.")}</Typography>
-      ) : (
-        <div className="divide-y divide-slate-100 rounded-xl border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
-          {memberships.map((m) => (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs" key={m.id}>
-              <div>
-                <div className="font-semibold text-slate-800 dark:text-slate-100">
-                  {labelByRelId.get(m.employment_relationship_id) ?? m.employment_relationship_id}
-                </div>
-                <div className="font-mono text-[11px] text-slate-500">
-                  {m.effective_from} → {m.effective_to ?? t("common.present", "Present")}
-                </div>
-              </div>
-              {canManage && otherGroups.length > 0 ? (
-                <Button
-                  data-testid={`wp-open-transfer-${m.employment_relationship_id}`}
-                  onClick={() => {
-                    setTransferRelId(m.employment_relationship_id);
-                    setTransferTargetGroupId(otherGroups[0]?.id ?? "");
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  <ArrowRightLeft className="mr-1 h-3.5 w-3.5" />
-                  {t("payroll.work_policies.transfer", "Transfer")}
-                </Button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      )}
+      <MembershipList
+        canManage={canManage}
+        isLoading={isLoading}
+        memberships={memberships}
+        onOpenTransfer={(relationshipId) => {
+          setTransferRelId(relationshipId);
+          setTransferTargetGroupId(otherGroups[0]?.id ?? "");
+        }}
+        otherGroups={otherGroups}
+        relationshipOptions={relationshipOptions}
+      />
 
       {transferRelId ? (
         <div className="space-y-3 rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-800 dark:bg-primary-950/30" data-testid="wp-transfer-modal">

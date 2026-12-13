@@ -66,9 +66,138 @@ function parseClockHours(clock?: string | null): number | undefined {
   return hours + minutes / 60;
 }
 
-export default function MyClockPage() {
+function getScheduledShifts(daySchedules: NonNullable<Awaited<ReturnType<typeof fetchSchedules>>[number]>["schedules"], t: TFunction): ShiftTimeWindow[] {
+  const shifts: ShiftTimeWindow[] = [];
+  for (const schedule of daySchedules) {
+    if (!schedule.shift_id) continue;
+    const startHour = parseClockHours(schedule.start_time);
+    const endHour = parseClockHours(schedule.end_time);
+    if (startHour === undefined || endHour === undefined) continue;
+    const intervalBreak = extractIntervalBreakHours((schedule as { intervals?: unknown[] }).intervals);
+    shifts.push({
+      startHour, endHour,
+      breakStartHour: parseClockHours(schedule.break_start) ?? intervalBreak.breakStartHour,
+      breakEndHour: parseClockHours(schedule.break_end) ?? intervalBreak.breakEndHour,
+      label: schedule.shift_name ?? t("scheduleLifecycle.states.published"),
+    });
+  }
+  return shifts;
+}
+
+function getTodaySchedule(
+  todayScheduleRows: Awaited<ReturnType<typeof fetchSchedules>> | undefined,
+  activeEmploymentId: string | null | undefined,
+  todayStr: string,
+  t: TFunction,
+) {
+  const rows = Array.isArray(todayScheduleRows) ? todayScheduleRows : [];
+  const empRow = rows.find((s) => s.employment_id === activeEmploymentId) ?? rows.at(0);
+  const daySchedules = empRow?.schedules.filter((s) => s.date === todayStr) ?? [];
+  const state = getScheduleLifecycleCellState(daySchedules);
+  const shifts = state !== "missing" && state !== "explicit_off" ? getScheduledShifts(daySchedules, t) : [];
+  return { todayScheduleState: state, todayScheduledShifts: shifts };
+}
+
+function ScheduleTimeline({
+  isLoading, isError, refetch, todayPunches, todayScheduledShifts, todayScheduleState, orgTimezone, t,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+  todayPunches: { punchInTime: string; punchOutTime: string | null | undefined }[];
+  todayScheduledShifts: ShiftTimeWindow[];
+  todayScheduleState: ReturnType<typeof getScheduleLifecycleCellState>;
+  orgTimezone: string;
+  t: TFunction;
+}) {
+  if (isLoading) return <MyClockSkeleton />;
+  if (isError) return (
+    <div className="py-12 text-center" role="alert">
+      <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.schedule_load_error")}</Typography>
+      <Button onClick={() => { void refetch(); }} variant="outline">{t("ess.clock.retry")}</Button>
+    </div>
+  );
+  return <Shift24hTimeline actualPunches={todayPunches} scheduledShifts={todayScheduledShifts} scheduleStatus={todayScheduleState} timezone={orgTimezone} />;
+}
+
+function ClockLoadError({ isProfileError, isClockError, refetchProfile, refetchClock, t }: {
+  isProfileError: boolean;
+  isClockError: boolean;
+  refetchProfile: () => unknown;
+  refetchClock: () => unknown;
+  t: TFunction;
+}) {
+  return (
+    <div className="py-24 text-center" role="alert">
+      <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.load_error")}</Typography>
+      <Button onClick={() => {
+        if (isProfileError) void refetchProfile();
+        if (isClockError) void refetchClock();
+      }} variant="outline">{t("ess.clock.retry")}</Button>
+    </div>
+  );
+}
+
+function getActualMinutes(punches: { punchInTime: string; punchOutTime: string | null | undefined }[], nowMs: number): number {
+  let total = 0;
+  for (const punch of punches) {
+    const inMs = new Date(punch.punchInTime).getTime();
+    const outMs = punch.punchOutTime ? new Date(punch.punchOutTime).getTime() : nowMs;
+    if (outMs > inMs) total += Math.round((outMs - inMs) / 60000);
+  }
+  return total;
+}
+
+function useClockActions(employee: ReturnType<typeof useMyProfile>["employee"], timezone: string | undefined, activeEntry: ReturnType<typeof useMyClock>["activeEntry"], submitAction: ReturnType<typeof useMyClock>["submitAction"]) {
   const { t } = useTranslation();
   const toast = useToast();
+  const handlePunch = async () => {
+    try {
+      await submitAction(activeEntry ? "work_out" : "work_in");
+      toast.success(t("ess.clock.punch_success", "Chấm công thành công"));
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Unknown error";
+      toast.error(message);
+    }
+  };
+  const handleAdjustmentSubmit = async (data: AdjustmentData) => {
+    if (!employee) {
+      toast.error(t("common.error"));
+      return;
+    }
+    try {
+      const tz = timezone ?? "UTC";
+      const punchTime = toUTCISO(data.date, data.punchTime, tz);
+      await submitAttendanceAdjustment({
+        employment_id: employee.active_employment_id ?? "",
+        reason: data.reason,
+        requested_punch_time: punchTime,
+        time_entry_id: data.timeEntryId,
+      });
+      toast.success(t("ess.clock.adjustment_requested"));
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Unknown error";
+      toast.error(message);
+    }
+  };
+  return { handleAdjustmentSubmit, handlePunch };
+}
+
+function useTodaySchedule(activeEmploymentId: string | null | undefined, todayStr: string, t: TFunction) {
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: createQueryKey("schedules", todayStr, activeEmploymentId, "ess-today"),
+    queryFn: () =>
+      activeEmploymentId
+        ? fetchSchedules({ startDate: todayStr, endDate: todayStr, employmentIds: [activeEmploymentId], coverage: "all", view: "official" })
+        : Promise.resolve([]),
+    enabled: Boolean(activeEmploymentId),
+  });
+  const schedule = useMemo(() => getTodaySchedule(data, activeEmploymentId, todayStr, t), [activeEmploymentId, t, data, todayStr]);
+  return { ...schedule, isLoadingSchedule: isLoading, isScheduleError: isError, refetchSchedule: refetch };
+}
+
+function useMyClockPage() {
+  const { t } = useTranslation();
 
 
   const { employee, isLoading: isLoadingProfile, isError: isProfileError, refetch: refetchProfile } = useMyProfile();
@@ -100,38 +229,7 @@ export default function MyClockPage() {
   );
   const activeEmploymentId = employee?.active_employment_id;
 
-  const { data: todayScheduleRows, isLoading: isLoadingSchedule, isError: isScheduleError, refetch: refetchSchedule } = useQuery({
-    queryKey: createQueryKey("schedules", todayStr, activeEmploymentId, "ess-today"),
-    queryFn: () =>
-      activeEmploymentId
-        ? fetchSchedules({ startDate: todayStr, endDate: todayStr, employmentIds: [activeEmploymentId], coverage: "all", view: "official" })
-        : Promise.resolve([]),
-    enabled: Boolean(activeEmploymentId),
-  });
-
-  const { todayScheduleState, todayScheduledShifts } = useMemo(() => {
-    const rows = Array.isArray(todayScheduleRows) ? todayScheduleRows : [];
-    const empRow = rows.find((s) => s.employment_id === activeEmploymentId) ?? rows[0];
-    const daySchedules = empRow?.schedules.filter((s) => s.date === todayStr) ?? [];
-    const state = getScheduleLifecycleCellState(daySchedules);
-    const shifts: ShiftTimeWindow[] = [];
-    if (state !== "missing" && state !== "explicit_off") {
-      for (const schedule of daySchedules) {
-        if (!schedule.shift_id) continue;
-        const startHour = parseClockHours(schedule.start_time);
-        const endHour = parseClockHours(schedule.end_time);
-        if (startHour === undefined || endHour === undefined) continue;
-        const intervalBreak = extractIntervalBreakHours((schedule as { intervals?: unknown[] }).intervals);
-        shifts.push({
-          startHour, endHour,
-          breakStartHour: parseClockHours(schedule.break_start) ?? intervalBreak.breakStartHour,
-          breakEndHour: parseClockHours(schedule.break_end) ?? intervalBreak.breakEndHour,
-          label: schedule.shift_name ?? t("scheduleLifecycle.states.published"),
-        });
-      }
-    }
-    return { todayScheduleState: state, todayScheduledShifts: shifts };
-  }, [activeEmploymentId, t, todayScheduleRows, todayStr]);
+  const { todayScheduleState, todayScheduledShifts, isLoadingSchedule, isScheduleError, refetchSchedule } = useTodaySchedule(activeEmploymentId, todayStr, t);
 
   const todayPunches = useMemo(() => {
     return entries
@@ -142,63 +240,18 @@ export default function MyClockPage() {
       }));
   }, [entries, orgTimezone, todayStr]);
 
-  const todayActualMinutes = useMemo(() => {
-    let total = 0;
-    for (const p of todayPunches) {
-      const inMs = new Date(p.punchInTime).getTime();
-      const outMs = p.punchOutTime ? new Date(p.punchOutTime).getTime() : nowMs;
-      if (outMs > inMs) {
-        total += Math.round((outMs - inMs) / 60000);
-      }
-    }
-    return total;
-  }, [nowMs, todayPunches]);
-  const handlePunch = async () => {
-    try {
-      await submitAction(activeEntry ? "work_out" : "work_in");
-      toast.success(t("ess.clock.punch_success", "Chấm công thành công"));
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Unknown error";
-      toast.error(message);
-    }
-  };
+  const todayActualMinutes = useMemo(() => getActualMinutes(todayPunches, nowMs), [nowMs, todayPunches]);
+  const { handleAdjustmentSubmit, handlePunch } = useClockActions(employee, organization?.timezone, activeEntry, submitAction);
 
+  return { t, employee, activeEntry, entries, isLoadingProfile, isLoadingClock, isProfileError, isClockError, isPunching, refetchProfile, refetchClock, orgTimezone, activeEmploymentId, todayScheduleState, todayScheduledShifts, isLoadingSchedule, isScheduleError, refetchSchedule, todayPunches, todayActualMinutes, handleAdjustmentSubmit, handlePunch, isAdjustmentModalOpen, setIsAdjustmentModalOpen };
+}
 
-  const handleAdjustmentSubmit = async (data: AdjustmentData) => {
-    if (!employee) {
-      toast.error(t("common.error"));
-      return;
-    }
-
-    try {
-      const tz = organization?.timezone ?? "UTC";
-      const punchTime = toUTCISO(data.date, data.punchTime, tz);
-
-      await submitAttendanceAdjustment({
-        employment_id: employee.active_employment_id ?? "",
-        reason: data.reason,
-        requested_punch_time: punchTime,
-        time_entry_id: data.timeEntryId,
-      });
-      toast.success(t("ess.clock.adjustment_requested"));
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Unknown error";
-      toast.error(message);
-    }
-  };
-
+export default function MyClockPage() {
+  const { t, employee, activeEntry, entries, isLoadingProfile, isLoadingClock, isProfileError, isClockError, isPunching, refetchProfile, refetchClock, orgTimezone, activeEmploymentId, todayScheduleState, todayScheduledShifts, isLoadingSchedule, isScheduleError, refetchSchedule, todayPunches, todayActualMinutes, handleAdjustmentSubmit, handlePunch, isAdjustmentModalOpen, setIsAdjustmentModalOpen } = useMyClockPage();
   if (isLoadingProfile || isLoadingClock) return <MyClockSkeleton />;
 
   if (isProfileError || isClockError) {
-    return (
-      <div className="py-24 text-center" role="alert">
-        <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.load_error")}</Typography>
-        <Button onClick={() => {
-          if (isProfileError) void refetchProfile();
-          if (isClockError) void refetchClock();
-        }} variant="outline">{t("ess.clock.retry")}</Button>
-      </div>
-    );
+    return <ClockLoadError isClockError={isClockError} isProfileError={isProfileError} refetchClock={refetchClock} refetchProfile={refetchProfile} t={t} />;
   }
   if (!employee) return <EmptyState t={t} />;
   if (!activeEmploymentId) return <div className="py-24 text-center" role="status">{t("ess.clock.no_employment")}</div>;
@@ -211,19 +264,7 @@ export default function MyClockPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8">
-          {isLoadingSchedule ? <MyClockSkeleton /> : isScheduleError ? (
-            <div className="py-12 text-center" role="alert">
-              <Typography align={null} as="p" className="text-inherit dark:text-inherit" variant={null}>{t("ess.clock.schedule_load_error")}</Typography>
-              <Button onClick={() => { void refetchSchedule(); }} variant="outline">{t("ess.clock.retry")}</Button>
-            </div>
-          ) : (
-            <Shift24hTimeline
-              actualPunches={todayPunches}
-              scheduledShifts={todayScheduledShifts}
-              scheduleStatus={todayScheduleState}
-              timezone={orgTimezone}
-            />
-          )}
+          <ScheduleTimeline isError={isScheduleError} isLoading={isLoadingSchedule} orgTimezone={orgTimezone} refetch={refetchSchedule} t={t} todayPunches={todayPunches} todayScheduledShifts={todayScheduledShifts} todayScheduleState={todayScheduleState} />
         </div>
         <div className="lg:col-span-4">
           <TodayHoursSummary actualMinutes={todayActualMinutes} />
@@ -252,7 +293,7 @@ export default function MyClockPage() {
           setIsAdjustmentModalOpen(false);
         }}
         onSubmit={handleAdjustmentSubmit}
-        timezone={organization?.timezone ?? "UTC"}
+        timezone={orgTimezone}
       />
     </PageContainer>
   );

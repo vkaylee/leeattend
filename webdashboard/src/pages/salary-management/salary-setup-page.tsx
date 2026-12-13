@@ -48,6 +48,13 @@ function EmploymentSummary({ employee, employment }: { employee: Employee; emplo
   );
 }
 
+function selectEmployment(employments: Employment[] | undefined, routeId: string | undefined, searchId: string | undefined) {
+  const rows = employments ?? [];
+  if (routeId) return rows.find((item) => item.id === routeId);
+  if (searchId) return rows.find((item) => item.id === searchId);
+  return rows.find((item) => item.status === "active") ?? rows.at(0);
+}
+
 export default function SalarySetupPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -109,11 +116,7 @@ export default function SalarySetupPage() {
   }
 
   const employee = employeeQuery.data;
-  const employment = routeEmploymentId
-    ? (employmentsQuery.data ?? []).find((item) => item.id === routeEmploymentId)
-    : search.employment_id
-      ? (employmentsQuery.data ?? []).find((item) => item.id === search.employment_id)
-      : (employmentsQuery.data ?? []).find((item) => item.status === "active") ?? employmentsQuery.data?.[0];
+  const employment = selectEmployment(employmentsQuery.data, routeEmploymentId, search.employment_id);
   if (!employment) {
     return (
       <PageContainer>

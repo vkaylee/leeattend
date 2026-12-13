@@ -100,6 +100,50 @@ export interface ProfileTabProps {
     t: (k: string) => string;
 }
 
+function ProfileTerminationModals({ employee, terminatedEmployment, isEditOpen, isUndoOpen, onCloseEdit, onCloseUndo, onEmployeeUpdate }: {
+    employee: Employee;
+    terminatedEmployment: Awaited<ReturnType<typeof fetchEmployeeEmployments>>[number] | undefined;
+    isEditOpen: boolean;
+    isUndoOpen: boolean;
+    onCloseEdit: () => void;
+    onCloseUndo: () => void;
+    onEmployeeUpdate?: (emp: Employee) => void;
+}) {
+    return (
+        <>
+            {isEditOpen && terminatedEmployment ? (
+                <EditTerminationModal currentEndDate={terminatedEmployment.end_date ?? null}
+                employeeId={employee.id}
+                employmentId={terminatedEmployment.id}
+                isOpen={isEditOpen}
+                onClose={onCloseEdit} />
+            ) : null}
+            {isUndoOpen && terminatedEmployment ? (
+                <UndoTerminationModal employeeId={employee.id}
+                employmentId={terminatedEmployment.id}
+                isOpen={isUndoOpen}
+                onClose={onCloseUndo}
+                onSuccess={() => {
+                    if (onEmployeeUpdate && maybeNull(terminatedEmployment)) {
+                        onEmployeeUpdate({ ...employee, active_employment_id: terminatedEmployment.id });
+                    }
+                }} />
+            ) : null}
+        </>
+    );
+}
+
+function EmploymentCustomFields({ employment }: { employment: Awaited<ReturnType<typeof fetchEmployeeEmployments>>[number] | undefined }) {
+    return employment?.id ? <CustomFieldSection entityId={employment.id} entityType="employment" /> : null;
+}
+
+function terminationDetails(employee: Employee, activeEmployment: Awaited<ReturnType<typeof fetchEmployeeEmployments>>[number] | undefined, terminatedEmployment: Awaited<ReturnType<typeof fetchEmployeeEmployments>>[number] | undefined) {
+    return {
+        showEditTerminationDate: !employee.active_employment_id && !!terminatedEmployment,
+        terminationDate: !employee.active_employment_id ? maybeNull(activeEmployment)?.end_date : null,
+    };
+}
+
 export default function ProfileTab({
     departments,
     deptHistory,
@@ -184,9 +228,8 @@ export default function ProfileTab({
                 onRehire={onRehire}
                 onTerminate={onTerminate}
                 onUndoTerminate={() => { setIsUndoTerminationModalOpen(true); }}
-                showEditTerminationDate={!employee.active_employment_id && !!terminatedEmployment}
+                {...terminationDetails(employee, activeEmployment, terminatedEmployment)}
                 t={t}
-                terminationDate={!employee.active_employment_id ? maybeNull(activeEmployment)?.end_date : null}
             />
 
             <DepartmentSection
@@ -233,32 +276,17 @@ export default function ProfileTab({
 
             <CustomFieldSection entityId={employee.id} entityType="employee" />
 
-            {!!maybeNull(activeEmployment)?.id && (
-                <CustomFieldSection entityId={activeEmployment.id} entityType="employment" />
-            )}
+            <EmploymentCustomFields employment={activeEmployment} />
 
-            {isEditTerminationModalOpen && terminatedEmployment ? (
-                <EditTerminationModal currentEndDate={terminatedEmployment.end_date ?? null}
-                employeeId={employee.id}
-                employmentId={terminatedEmployment.id}
-                isOpen={isEditTerminationModalOpen}
-                onClose={() => { setIsEditTerminationModalOpen(false); }}  />
-              ) : null}
-
-            {isUndoTerminationModalOpen && terminatedEmployment ? (
-                <UndoTerminationModal employeeId={employee.id}
-                employmentId={terminatedEmployment.id}
-                isOpen={isUndoTerminationModalOpen}
-                onClose={() => { setIsUndoTerminationModalOpen(false); }}
-                onSuccess={() => {
-                    if (onEmployeeUpdate && maybeNull(terminatedEmployment)) {
-                        onEmployeeUpdate({
-                            ...employee,
-                            active_employment_id: terminatedEmployment.id,
-                        });
-                    }
-                }}  />
-              ) : null}
+            <ProfileTerminationModals
+                employee={employee}
+                isEditOpen={isEditTerminationModalOpen}
+                isUndoOpen={isUndoTerminationModalOpen}
+                onCloseEdit={() => { setIsEditTerminationModalOpen(false); }}
+                onCloseUndo={() => { setIsUndoTerminationModalOpen(false); }}
+                onEmployeeUpdate={onEmployeeUpdate}
+                terminatedEmployment={terminatedEmployment}
+            />
         </div>
     );
 }

@@ -36,23 +36,8 @@ interface PayrollHeaderProps {
   selectedCount: number;
 }
 
-export const PayrollHeader: React.FC<PayrollHeaderProps> = ({
-  calcMonth,
-  calcYear,
-  isLocked = false,
-  lifecycleStatus = "DRAFT",
-  lockedAt,
-  lockedBy,
-  onChangeMonth,
-  onMonthYearChange,
-  onOpenBatchCalc,
-  onToggleLock,
-  selectedCount,
-}) => {
+function PayrollStatusBadge({ isLocked, lifecycleStatus, lockedAt, lockedBy }: Pick<PayrollHeaderProps, "isLocked" | "lifecycleStatus" | "lockedAt" | "lockedBy">) {
   const { t } = useTranslation();
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-
-  const getStatusBadge = () => {
     if (isLocked || lifecycleStatus === "LOCKED") {
       return (
         <div
@@ -87,14 +72,53 @@ export const PayrollHeader: React.FC<PayrollHeaderProps> = ({
         <span>{t("payroll.lifecycle.draft")}</span>
       </div>
     );
-  };
+}
+
+function PayrollLockDialog({ isLocked, isOpen, onClose, onToggleLock }: { isLocked: boolean; isOpen: boolean; onClose: () => void; onToggleLock?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <ConfirmDialog
+      cancelLabel={t("common.cancel", "Hủy")}
+      confirmLabel={isLocked ? t("payroll.lifecycle.unlock_btn") : t("payroll.lifecycle.lock_btn")}
+      isOpen={isOpen}
+      message={isLocked ? t("payroll.lifecycle.unlock_confirm_desc") : t("payroll.lifecycle.lock_confirm_desc")}
+      onClose={onClose}
+      onConfirm={() => { onClose(); onToggleLock?.(); }}
+      title={isLocked ? t("payroll.lifecycle.unlock_confirm_title") : t("payroll.lifecycle.lock_confirm_title")}
+      variant={isLocked ? "info" : "warning"}
+    />
+  );
+}
+
+function PayrollLockButton({ isLocked, onClick }: { isLocked: boolean; onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      aria-label={isLocked ? t("payroll.lifecycle.unlock_btn") : t("payroll.lifecycle.lock_btn")}
+      className={cn("flex items-center gap-1.5 px-3.5 h-10 rounded-xl font-bold text-xs transition-all", isLocked
+        ? "text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800")}
+      onClick={onClick}
+      variant="ghost"
+    >
+      {isLocked ? <><Unlock size={16} /><span>{t("payroll.lifecycle.unlock_btn")}</span></> : <><Lock size={16} /><span>{t("payroll.lifecycle.lock_btn")}</span></>}
+    </Button>
+  );
+}
+
+export const PayrollHeader: React.FC<PayrollHeaderProps> = ({
+  calcMonth, calcYear, isLocked = false, lifecycleStatus = "DRAFT", lockedAt, lockedBy,
+  onChangeMonth, onMonthYearChange, onOpenBatchCalc, onToggleLock, selectedCount,
+}) => {
+  const { t } = useTranslation();
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
   return (
     <>
       <PageHeader
         actions={
           <div className="flex flex-wrap items-center gap-3 bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-            {getStatusBadge()}
+            <PayrollStatusBadge isLocked={isLocked} lifecycleStatus={lifecycleStatus} lockedAt={lockedAt} lockedBy={lockedBy} />
 
             <div className="flex items-center bg-slate-100 dark:bg-slate-700/50 rounded-xl p-1 shadow-inner border border-slate-200 dark:border-slate-700/50">
               <Button
@@ -154,38 +178,7 @@ export const PayrollHeader: React.FC<PayrollHeaderProps> = ({
 
             <div className="h-8 w-px bg-slate-200 dark:bg-slate-700" />
 
-            {/* Lock / Unlock Toggle Button */}
-            {!!onToggleLock && (
-              <Button
-                aria-label={
-                  isLocked
-                    ? t("payroll.lifecycle.unlock_btn")
-                    : t("payroll.lifecycle.lock_btn")
-                }
-                className={cn(
-                  "flex items-center gap-1.5 px-3.5 h-10 rounded-xl font-bold text-xs transition-all",
-                  isLocked
-                    ? "text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                )}
-                onClick={() => {
-                  setIsConfirmOpen(true);
-                }}
-                variant="ghost"
-              >
-                {isLocked ? (
-                  <>
-                    <Unlock size={16} />
-                    <span>{t("payroll.lifecycle.unlock_btn")}</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock size={16} />
-                    <span>{t("payroll.lifecycle.lock_btn")}</span>
-                  </>
-                )}
-              </Button>
-            )}
+            {!!onToggleLock && <PayrollLockButton isLocked={isLocked} onClick={() => { setIsConfirmOpen(true); }} />}
 
             {/* Batch Calculate Button */}
             <Button
@@ -222,34 +215,7 @@ export const PayrollHeader: React.FC<PayrollHeaderProps> = ({
         title={t("payroll.title")}
       />
 
-      {/* Confirmation Dialog for Lock / Unlock */}
-      <ConfirmDialog
-        cancelLabel={t("common.cancel", "Hủy")}
-        confirmLabel={
-          isLocked
-            ? t("payroll.lifecycle.unlock_btn")
-            : t("payroll.lifecycle.lock_btn")
-        }
-        isOpen={isConfirmOpen}
-        message={
-          isLocked
-            ? t("payroll.lifecycle.unlock_confirm_desc")
-            : t("payroll.lifecycle.lock_confirm_desc")
-        }
-        onClose={() => {
-          setIsConfirmOpen(false);
-        }}
-        onConfirm={() => {
-          setIsConfirmOpen(false);
-          onToggleLock?.();
-        }}
-        title={
-          isLocked
-            ? t("payroll.lifecycle.unlock_confirm_title")
-            : t("payroll.lifecycle.lock_confirm_title")
-        }
-        variant={isLocked ? "info" : "warning"}
-      />
+      <PayrollLockDialog isLocked={isLocked} isOpen={isConfirmOpen} onClose={() => { setIsConfirmOpen(false); }} onToggleLock={onToggleLock} />
     </>
   );
 };

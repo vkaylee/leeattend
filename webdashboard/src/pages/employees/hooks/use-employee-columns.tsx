@@ -1,4 +1,4 @@
-import { ArrowUpDown, Building2, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpDown, ChevronDown, ChevronUp } from "lucide-react";
 import React, { useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,6 +11,7 @@ import type { EmployeeModalState } from "../types/employee-modals";
 import type { SortKey, SortDir } from "./use-employees-page";
 
 import { EmployeeRowActions } from "../components/employee-row-actions";
+import { DepartmentCell, HireDateCell, SelectionCell, SelectionHeader } from "../components/employee-selection-cells";
 import { DepartmentFilterHeader, EmployeeNameCell, StatusFilterHeader } from "../components/employee-table-subcomponents";
 interface UseEmployeeColumnsProps {
   departments: Department[] | undefined;
@@ -64,32 +65,10 @@ export const useEmployeeColumns = ({
   const columns: NavigableListColumn<Employee>[] = useMemo(() => [
     ...(onToggleSelectRow ? [{
       cellClassName: "py-6 pl-4 w-10",
-      header: (
-        <div className="flex items-center pl-4 w-10">
-          <input
-            aria-label={t("common.select_all", "Chọn tất cả")}
-            checked={isAllSelected}
-            className="size-4 rounded border-slate-300 dark:border-slate-700 text-primary-600 focus:ring-primary-500 cursor-pointer"
-            data-testid="select-all-employees"
-            onChange={onToggleSelectAll}
-            type="checkbox"
-          />
-        </div>
-      ),
+      header: <SelectionHeader checked={isAllSelected} label={t("common.select_all", "Chọn tất cả")} onChange={onToggleSelectAll} />,
       headerClassName: "pl-4 w-10",
       key: "select",
-      render: (emp: Employee) => (
-        <div className="flex items-center pl-4">
-          <input
-            aria-label={`Select ${emp.full_name}`}
-            checked={selectedRowIds?.includes(emp.id)}
-            className="size-4 rounded border-slate-300 dark:border-slate-700 text-primary-600 focus:ring-primary-500 cursor-pointer"
-            data-testid={`select-employee-${emp.id}`}
-            onChange={() => { onToggleSelectRow(emp.id); }}
-            type="checkbox"
-          />
-        </div>
-      ),
+      render: (emp: Employee) => <SelectionCell employee={emp} onToggle={onToggleSelectRow} selectedRowIds={selectedRowIds} />,
     }] : []),
     {
       render: (emp) => (
@@ -112,11 +91,7 @@ export const useEmployeeColumns = ({
       onHeaderClick: () => { toggleSort("id"); },
     },
     {
-      render: (emp) => emp.department_name ? (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-300 rounded-xl text-[10px] font-bold uppercase tracking-widest border border-blue-100 dark:border-blue-800">
-          <Building2 className="opacity-60" size={12} />{emp.department_name}
-        </span>
-      ) : <span className="text-slate-300 dark:text-slate-600">—</span>,
+      render: (emp) => <DepartmentCell employee={emp} />,
       cellClassName: "py-6",
       header: (
         <span className="inline-flex items-center gap-2">
@@ -149,15 +124,7 @@ export const useEmployeeColumns = ({
       key: "job_title",
     },
     {
-      render: (emp) => (
-        emp.hire_date ? (
-          <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
-            {formatDate ? formatDate(emp.hire_date) : emp.hire_date}
-          </span>
-        ) : (
-          <span className="text-slate-300 dark:text-slate-600">—</span>
-        )
-      ),
+      render: (emp) => <HireDateCell date={emp.hire_date} formatDate={formatDate} />,
       cellClassName: "py-6",
       header: <span>{t("employees.table.hire_date", "Ngày vào làm")}</span>,
       key: "hire_date",

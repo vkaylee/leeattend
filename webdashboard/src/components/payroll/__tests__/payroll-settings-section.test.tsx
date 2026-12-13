@@ -149,6 +149,18 @@ describe("PayrollSettingsSection (Work Policy v2)", () => {
     expect(onDirty).toHaveBeenCalledWith(true);
   });
 
+  it("keeps the rate component empty when no salary components exist", async () => {
+    vi.mocked(api.fetchWorkPolicyReferenceOptions).mockResolvedValue({
+      overtimeVersions: [{ id: "ot-ver-1", label: "Standard OT (v1)" }],
+      patterns: [],
+      salaryComponents: [],
+    });
+    renderSection();
+
+    fireEvent.change(await screen.findByTestId("wp-pay-method"), { target: { value: "hourly" } });
+    expect(screen.getByTestId("wp-rate-component")).toHaveValue("");
+  });
+
   it("surfaces 409 optimistic lock conflict banner on stale draft save", async () => {
     const err = Object.assign(new Error("conflict"), { status: 409 });
     vi.mocked(api.patchWorkPolicyVersion).mockRejectedValue(err);

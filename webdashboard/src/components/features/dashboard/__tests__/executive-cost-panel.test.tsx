@@ -15,8 +15,11 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("recharts", () => ({
   BarChart: ({ children }: { children: React.ReactNode }) => <div data-testid="bar-chart">{children}</div>,
-  Bar: ({ children }: { children: React.ReactNode }) => <div data-testid="bar">{children}</div>,
+  Bar: ({ shape }: { shape: (props: { index: number }) => React.ReactNode }) => (
+    <div data-testid="bar">{[0, 1, 2].map((index) => <span key={index}>{shape({ index })}</span>)}</div>
+  ),
   Cell: () => <div data-testid="cell" />,
+  Rectangle: ({ fill }: { fill?: string }) => <div data-fill={fill} data-testid="rectangle" />,
   XAxis: () => <div data-testid="x-axis" />,
   YAxis: () => <div data-testid="y-axis" />,
   CartesianGrid: () => <div data-testid="cartesian-grid" />,
@@ -87,7 +90,8 @@ describe("ExecutiveCostPanel", () => {
     // the hour axis — the no-dual-axis guarantee. Exactly three hour bars plot.
     expect(screen.getByText("dashboard.executive.metrics.ot_approval_rate.label")).toBeInTheDocument();
     expect(screen.getByText("66.7%")).toBeInTheDocument();
-    expect(screen.getAllByTestId("cell").length).toBe(3);
+    expect(screen.getAllByTestId("rectangle").map((bar) => bar.getAttribute("data-fill")))
+      .toEqual(["#f59e0b", "#10b981", "#ef4444"]);
   });
 
   it("shows currency values with the workspace currency prefix in the cost view table", async () => {

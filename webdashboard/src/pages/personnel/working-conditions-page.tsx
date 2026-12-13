@@ -24,6 +24,48 @@ import {
 import { createQueryKey } from "@/lib/query-keys";
 
 
+function conditionDisplayName(condition: WorkingConditionWithEmployee, typeDefs: ConditionTypeDefinition[], language: string) {
+  const definition = typeDefs.find((item) => item.code === condition.type.toUpperCase());
+  const currentName = definition?.name_i18n[language] ?? "";
+  return currentName === "" ? definition?.name_i18n.en ?? condition.type : currentName;
+}
+
+function matchesConditionSearch(condition: WorkingConditionWithEmployee, search: string, typeDefs: ConditionTypeDefinition[], language: string) {
+  const query = search.toLowerCase();
+  const displayName = conditionDisplayName(condition, typeDefs, language);
+  return !search || condition.employee_name.toLowerCase().includes(query)
+    || (condition.employee_code?.toLowerCase().includes(query) ?? false)
+    || condition.type.toLowerCase().includes(query) || displayName.toLowerCase().includes(query);
+}
+
+function matchesPaymentFilter(condition: WorkingConditionWithEmployee, paymentFilter: string) {
+  return paymentFilter === "all" || (paymentFilter === "paid" && condition.is_paid)
+    || (paymentFilter === "unpaid" && !condition.is_paid);
+}
+
+function WorkingConditionMetrics({ metrics }: { metrics: { total: number; active: number; paid: number; unpaid: number } }) {
+  const { t } = useTranslation();
+  const cards = [
+    { key: "total", label: t("working_conditions.metrics.total", { defaultValue: "Tổng hồ sơ áp dụng" }), Icon: Users, header: "text-slate-400", value: "text-slate-800 dark:text-slate-100" },
+    { key: "active", label: t("working_conditions.metrics.active", { defaultValue: "Đang hiệu lực" }), Icon: CheckCircle2, header: "text-emerald-500", value: "text-emerald-600 dark:text-emerald-400" },
+    { key: "paid", label: t("working_conditions.metrics.paid", { defaultValue: "Có hưởng lương" }), Icon: DollarSign, header: "text-primary-500", value: "text-primary-600 dark:text-primary-400" },
+    { key: "unpaid", label: t("working_conditions.metrics.unpaid", { defaultValue: "Không hưởng lương" }), Icon: XCircle, header: "text-slate-400", value: "text-slate-600 dark:text-slate-300" },
+  ] as const;
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {cards.map(({ key, label, Icon, header, value }) => (
+        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs" key={key}>
+          <div className={`flex items-center justify-between ${header} mb-2`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider">{label}</span>
+            <Icon size={16} />
+          </div>
+          <Typography className={`text-2xl font-black ${value}`} variant="h3">{metrics[key]}</Typography>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function PersonnelWorkingConditionsPage() {
   const { t, i18n } = useTranslation();
   const searchParams = useSearch({ strict: false });
@@ -80,24 +122,9 @@ export default function PersonnelWorkingConditionsPage() {
   // Filtering
   const filteredConditions = useMemo(() => {
     return conditions.filter((c) => {
-      const q = search.toLowerCase();
-      const def = typeDefs.find((d) => d.code === c.type.toUpperCase());
-      const currentDisplayName = def?.name_i18n[currentLang] ?? "";
-      const displayName = currentDisplayName === "" ? def?.name_i18n.en ?? c.type : currentDisplayName;
-
-      const matchSearch =
-        !search ||
-        c.employee_name.toLowerCase().includes(q) ||
-        (c.employee_code?.toLowerCase().includes(q) ?? false) ||
-        c.type.toLowerCase().includes(q) ||
-        displayName.toLowerCase().includes(q);
-
+      const matchSearch = matchesConditionSearch(c, search, typeDefs, currentLang);
       const matchType = selectedType === "all" || c.type.toUpperCase() === selectedType.toUpperCase();
-
-      const matchPayment =
-        paymentFilter === "all" ||
-        (paymentFilter === "paid" && c.is_paid) ||
-        (paymentFilter === "unpaid" && !c.is_paid);
+      const matchPayment = matchesPaymentFilter(c, paymentFilter);
 
       const matchEmployee = !employeeFilter || c.employee_id === employeeFilter;
       return matchSearch && matchType && matchPayment && matchEmployee;
@@ -123,6 +150,12 @@ export default function PersonnelWorkingConditionsPage() {
   };
 
 
+
+  const clearFilters = () => {
+    setSearch("");
+    setSelectedType("all");
+    setPaymentFilter("all");
+  };
 
   const isLoading = isLoadingConditions || isLoadingTypes;
 
@@ -166,64 +199,11 @@ export default function PersonnelWorkingConditionsPage() {
         </div>
       )}
 
-      {/* ── KPI Metric Cards ────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("working_conditions.metrics.total", { defaultValue: "Tổng hồ sơ áp dụng" })}
-            </span>
-            <Users size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-slate-800 dark:text-slate-100" variant="h3">
-            {metrics.total}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-emerald-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("working_conditions.metrics.active", { defaultValue: "Đang hiệu lực" })}
-            </span>
-            <CheckCircle2 size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-emerald-600 dark:text-emerald-400" variant="h3">
-            {metrics.active}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-primary-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("working_conditions.metrics.paid", { defaultValue: "Có hưởng lương" })}
-            </span>
-            <DollarSign size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-primary-600 dark:text-primary-400" variant="h3">
-            {metrics.paid}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("working_conditions.metrics.unpaid", { defaultValue: "Không hưởng lương" })}
-            </span>
-            <XCircle size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-slate-600 dark:text-slate-300" variant="h3">
-            {metrics.unpaid}
-          </Typography>
-        </div>
-      </div>
+      <WorkingConditionMetrics metrics={metrics} />
 
       {/* ── Filters ──────────────────────────────────────────────────── */}
       <WorkingConditionsFilters
-        onClearFilters={() => {
-          setSearch("");
-          setSelectedType("all");
-          setPaymentFilter("all");
-        }}
+        onClearFilters={clearFilters}
         onPaymentFilterChange={setPaymentFilter}
         onSearchChange={setSearch}
         onTypeChange={setSelectedType}
@@ -238,11 +218,7 @@ export default function PersonnelWorkingConditionsPage() {
         <WorkingConditionsTable
           conditions={filteredConditions}
           isLoading={isLoading}
-          onClearFilters={() => {
-            setSearch("");
-            setSelectedType("all");
-            setPaymentFilter("all");
-          }}
+          onClearFilters={clearFilters}
           onDelete={handleDelete}
           paymentFilter={paymentFilter}
           search={search}

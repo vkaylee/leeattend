@@ -86,6 +86,17 @@ describe("useFileUpload", () => {
   });
 
   describe("direct upload (small files)", () => {
+    it("uses direct upload at the 5 MiB threshold", async () => {
+      clientMock.POST.mockResolvedValue({ data: { id: "file-1" } });
+      const { result } = renderHook(() => useFileUpload(defaultOptions), { wrapper: createWrapper() });
+
+      await act(async () => {
+        await result.current.uploadAsync(makeFile(5 * 1024 * 1024));
+      });
+
+      expect(clientMock.POST).toHaveBeenCalledWith("/api/v1/files/upload", expect.anything());
+      expect(FakeXHR.instances).toHaveLength(0);
+    });
     it("uploads via POST with a FormData payload and reports 100% progress", async () => {
       const dbFile = { id: "file-1", file_name: "doc.pdf" };
       (clientMock.POST as Mock).mockResolvedValue({ data: dbFile, error: undefined });
@@ -273,6 +284,20 @@ describe("useFileUpload", () => {
       });
 
       expect(onError).toHaveBeenCalledWith(expect.any(Error));
+    });
+
+    it.each([
+      { upload_url: "https://s3.example/upload" },
+      { file: null, upload_url: "https://s3.example/upload" },
+      { file: dbFile },
+      { file: dbFile, upload_url: "" },
+    ])("rejects incomplete presigned response %# before sending PUT", async (data) => {
+      clientMock.POST.mockResolvedValue({ data });
+      const { result } = renderHook(() => useFileUpload(defaultOptions), { wrapper: createWrapper() });
+      let promise!: Promise<unknown>;
+      act(() => { promise = result.current.uploadAsync(makeFile(LARGE)); });
+      await act(async () => { await expect(promise).rejects.toThrow(ERROR_MSG.presigned_url_failed); });
+      expect(FakeXHR.instances).toHaveLength(0);
     });
 
     it("rejects when the presigned response body is null", async () => {

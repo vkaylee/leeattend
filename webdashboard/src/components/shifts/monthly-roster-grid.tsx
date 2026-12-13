@@ -58,6 +58,28 @@ type MonthlyRosterContentProps = Pick<
     onRetry: () => void;
   };
 
+function getEmptyRosterResults({ employees, filteredSchedules, selectedEmployeeIds }: Pick<MonthlyRosterContentProps, "employees" | "filteredSchedules" | "selectedEmployeeIds">) {
+  if (filteredSchedules.length > 0) return null;
+  if ((employees?.length ?? 0) === 0) return <NoEmployeesState />;
+  if (selectedEmployeeIds.length === 0) return <NoSelectionState />;
+  return <NoResultsState />;
+}
+
+function getRosterEmptyState({
+  employees,
+  filteredSchedules,
+  isEmployeesError,
+  isEmployeesLoading,
+  isMonthError,
+  isMonthLoading,
+  onRetry,
+  selectedEmployeeIds,
+}: Pick<MonthlyRosterContentProps, "employees" | "filteredSchedules" | "isEmployeesError" | "isEmployeesLoading" | "isMonthError" | "isMonthLoading" | "onRetry" | "selectedEmployeeIds">) {
+  if (isMonthError || isEmployeesError) return <RosterErrorState onRetry={onRetry} />;
+  if (isMonthLoading || isEmployeesLoading || (!employees && filteredSchedules.length === 0)) return <RosterSkeleton />;
+  return getEmptyRosterResults({ employees, filteredSchedules, selectedEmployeeIds });
+}
+
 function MonthlyRosterContent({
   complianceViolations,
   containerRef,
@@ -81,25 +103,17 @@ function MonthlyRosterContent({
   selectedEmployeeIds,
   shifts,
 }: MonthlyRosterContentProps) {
-  if (isMonthError || isEmployeesError) {
-    return <RosterErrorState onRetry={onRetry} />;
-  }
-
-  if (isMonthLoading || isEmployeesLoading || (!employees && filteredSchedules.length === 0)) {
-    return <RosterSkeleton />;
-  }
-
-  if ((employees?.length ?? 0) === 0 && filteredSchedules.length === 0) {
-    return <NoEmployeesState />;
-  }
-
-  if (selectedEmployeeIds.length === 0 && filteredSchedules.length === 0) {
-    return <NoSelectionState />;
-  }
-
-  if (filteredSchedules.length === 0) {
-    return <NoResultsState />;
-  }
+  const emptyState = getRosterEmptyState({
+    employees,
+    filteredSchedules,
+    isEmployeesError,
+    isEmployeesLoading,
+    isMonthError,
+    isMonthLoading,
+    onRetry,
+    selectedEmployeeIds,
+  });
+  if (emptyState) return emptyState;
 
   return (
     <>

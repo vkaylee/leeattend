@@ -82,7 +82,6 @@ export default function DashboardPage() {
   const isLoading = hrLoading;
   const error = hrError;
   const executiveContext = executiveMetrics?.context;
-  const executiveMetricCount = executiveMetrics?.metrics.length ?? 0;
 
 
   // The breakdown endpoint resolves dates itself from the organization timezone; it
@@ -128,42 +127,16 @@ export default function DashboardPage() {
 
       <DashboardFilterBar filters={dashboardFilters} onChange={setDashboardFilters} />
 
-      <section aria-labelledby="executive-dashboard-heading" className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70 sm:p-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <Typography as="h1" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100" id="executive-dashboard-heading" variant="h3">
-              {t("dashboard.executive.title")}
-            </Typography>
-            <Typography className="text-sm text-slate-500 dark:text-slate-400" variant="p">
-              {executiveContext
-                ? t("dashboard.executive.context", { period: t(`dashboard.filters.period.${executiveContext.period.key}`), timezone: executiveContext.period.timezone })
-                : t("dashboard.executive.context_pending")}
-            </Typography>
-          </div>
-          <span aria-live="polite" className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {executiveLoading ? t("dashboard.executive.loading") : executiveError ? t("dashboard.executive.error") : t("dashboard.executive.metric_count", { count: executiveMetricCount })}
-          </span>
-        </div>
-        <ExecutiveKpiGrid
-          data={executiveMetrics}
-          error={Boolean(executiveError)}
-          loading={executiveLoading}
-          onRetry={() => void refetchExecutiveMetrics()}
-        />
-        {!executiveLoading && !executiveError ? (
-          <>
-            <ExecutiveCostPanel
-              currency={executiveMetrics?.organization.currency ?? "USD"}
-              data={executiveMetrics}
-            />
-            <ExecutiveOvertimeBreakdown
-              costStatus={overtimeCostStatus}
-              range={executiveRange}
-              topN={dashboardFilters.topN}
-            />
-          </>
-        ) : null}
-      </section>
+      <ExecutiveDashboardSection
+        executiveError={executiveError}
+        executiveLoading={executiveLoading}
+        executiveMetrics={executiveMetrics}
+        executiveRange={executiveRange}
+        onRetry={refetchExecutiveMetrics}
+        overtimeCostStatus={overtimeCostStatus}
+        t={t}
+        topN={dashboardFilters.topN}
+      />
 
       <div className="flex gap-6 items-start animate-in slide-in-from-bottom-4 duration-700">
         <ChartCatalogSidebar
@@ -198,4 +171,65 @@ export default function DashboardPage() {
       />
     </div>
   );
+}
+
+function ExecutiveDashboardSection({ executiveError, executiveLoading, executiveMetrics, executiveRange, onRetry, overtimeCostStatus, t, topN }: {
+  executiveError: ReturnType<typeof useDashboardMetrics>["error"];
+  executiveLoading: boolean;
+  executiveMetrics: ReturnType<typeof useDashboardMetrics>["data"];
+  executiveRange: { startDate?: string; endDate?: string; timezone?: string };
+  onRetry: ReturnType<typeof useDashboardMetrics>["refetch"];
+  overtimeCostStatus: "available" | "restricted" | "data_gap";
+  t: ReturnType<typeof useTranslation>["t"];
+  topN: number;
+}) {
+  const executiveContext = executiveMetrics?.context;
+  const executiveMetricCount = executiveMetrics?.metrics.length ?? 0;
+  return (
+      <section aria-labelledby="executive-dashboard-heading" className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70 sm:p-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <Typography as="h1" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100" id="executive-dashboard-heading" variant="h3">
+              {t("dashboard.executive.title")}
+            </Typography>
+            <Typography className="text-sm text-slate-500 dark:text-slate-400" variant="p">
+              {executiveContext
+                ? t("dashboard.executive.context", { period: t(`dashboard.filters.period.${executiveContext.period.key}`), timezone: executiveContext.period.timezone })
+                : t("dashboard.executive.context_pending")}
+            </Typography>
+          </div>
+          <span aria-live="polite" className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <ExecutiveDashboardStatus error={executiveError} loading={executiveLoading} metricCount={executiveMetricCount} t={t} />
+          </span>
+        </div>
+        <ExecutiveKpiGrid
+          data={executiveMetrics}
+          error={Boolean(executiveError)}
+          loading={executiveLoading}
+          onRetry={() => void onRetry()}
+        />
+        {!executiveLoading && !executiveError ? (
+          <>
+            <ExecutiveCostPanel
+              currency={executiveMetrics?.organization.currency ?? "USD"}
+              data={executiveMetrics}
+            />
+            <ExecutiveOvertimeBreakdown
+              costStatus={overtimeCostStatus}
+              range={executiveRange}
+              topN={topN}
+            />
+          </>
+        ) : null}
+      </section>
+  );
+}
+
+function ExecutiveDashboardStatus({ error, loading, metricCount, t }: {
+  error: ReturnType<typeof useDashboardMetrics>["error"];
+  loading: boolean;
+  metricCount: number;
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  return loading ? t("dashboard.executive.loading") : error ? t("dashboard.executive.error") : t("dashboard.executive.metric_count", { count: metricCount });
 }

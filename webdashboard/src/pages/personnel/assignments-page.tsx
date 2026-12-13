@@ -19,6 +19,29 @@ import {
   useDeleteEmployeeAssignment,
 } from "@/hooks/use-employee-assignments";
 
+function AssignmentMetrics({ metrics }: { metrics: { total: number; active: number; scheduled: number; completed: number } }) {
+  const { t } = useTranslation();
+  const cards = [
+    { key: "total", label: t("assignments.metrics.total", { defaultValue: "Tổng đợt phái cử" }), Icon: Users, header: "text-slate-400", value: "text-slate-800 dark:text-slate-100" },
+    { key: "active", label: t("assignments.metrics.active", { defaultValue: "Đang hiệu lực" }), Icon: ArrowLeftRight, header: "text-emerald-500", value: "text-emerald-600 dark:text-emerald-400" },
+    { key: "scheduled", label: t("assignments.metrics.scheduled", { defaultValue: "Đã lên lịch" }), Icon: Clock, header: "text-amber-500", value: "text-amber-600 dark:text-amber-400" },
+    { key: "completed", label: t("assignments.metrics.completed", { defaultValue: "Đã hoàn thành" }), Icon: CheckCircle2, header: "text-slate-400", value: "text-slate-600 dark:text-slate-300" },
+  ] as const;
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {cards.map(({ key, label, Icon, header, value }) => (
+        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs" key={key}>
+          <div className={`flex items-center justify-between ${header} mb-2`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider">{label}</span>
+            <Icon size={16} />
+          </div>
+          <Typography className={`text-2xl font-black ${value}`} variant="h3">{metrics[key]}</Typography>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function PersonnelAssignmentsPage() {
   const { t } = useTranslation();
   const searchParams = useSearch({ strict: false });
@@ -134,56 +157,7 @@ export default function PersonnelAssignmentsPage() {
         </div>
       ) : null}
 
-      {/* ── KPI Metric Cards ────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("assignments.metrics.total", { defaultValue: "Tổng đợt phái cử" })}
-            </span>
-            <Users size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-slate-800 dark:text-slate-100" variant="h3">
-            {metrics.total}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-emerald-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("assignments.metrics.active", { defaultValue: "Đang hiệu lực" })}
-            </span>
-            <ArrowLeftRight size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-emerald-600 dark:text-emerald-400" variant="h3">
-            {metrics.active}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-amber-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("assignments.metrics.scheduled", { defaultValue: "Đã lên lịch" })}
-            </span>
-            <Clock size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-amber-600 dark:text-amber-400" variant="h3">
-            {metrics.scheduled}
-          </Typography>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">
-              {t("assignments.metrics.completed", { defaultValue: "Đã hoàn thành" })}
-            </span>
-            <CheckCircle2 size={16} />
-          </div>
-          <Typography className="text-2xl font-black text-slate-600 dark:text-slate-300" variant="h3">
-            {metrics.completed}
-          </Typography>
-        </div>
-      </div>
+      <AssignmentMetrics metrics={metrics} />
 
       {/* ── Filters ──────────────────────────────────────────────────── */}
       <AssignmentsFilters

@@ -60,7 +60,7 @@ export default function PayrollSettingsSection({ onDirtyChange }: PayrollSetting
     queryFn: () => fetchWorkPolicyGroups(),
   });
 
-  const activeGroupId = selectedGroupId || groups[0]?.id || "";
+  const activeGroupId = selectedGroupId || groups.at(0)?.id || "";
 
   const { data: versions = [] } = useQuery({
     queryKey: payrollKeys.workPolicyVersions(activeGroupId),
@@ -136,7 +136,7 @@ export default function PayrollSettingsSection({ onDirtyChange }: PayrollSetting
         monthly_denominator: "fixed",
         monthly_standard_days: "22",
         paid_leave_credit_mode: "standard_day",
-        overtime_policy_version_id: references.overtimeVersions[0]?.id ?? "",
+        overtime_policy_version_id: references.overtimeVersions.at(0)?.id ?? "",
       }),
     onSuccess: (created) => {
       setIsCreatingGroup(false);

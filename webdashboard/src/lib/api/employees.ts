@@ -17,7 +17,9 @@ export type MatchEmployeeResponse = components["schemas"]["MatchEmployeeResponse
 export type EmployeeMatchCandidate = components["schemas"]["EmployeeMatchCandidate"];
 export type CreateEmployeeTenureRequest = components["schemas"]["CreateEmployeeTenureRequest"];
 export type EmployeeTenureCreated = components["schemas"]["EmployeeTenureCreated"];
-export type EmployeeTenureRecord = components["schemas"]["EmployeeTenureRecord"];
+export type EmployeeTenureRecord = Omit<components["schemas"]["EmployeeTenureRecord"], "relationships"> & {
+  relationships: components["schemas"]["EmployeeTenureRecord"]["relationships"] | null;
+};
 export type CloseEmployeeTenureRequest = components["schemas"]["CloseEmployeeTenureRequest"];
 export type EmployeeTenureClosed = components["schemas"]["EmployeeTenureClosed"];
 export type TerminateEmploymentRequest = components["schemas"]["TerminateEmploymentRequest"];

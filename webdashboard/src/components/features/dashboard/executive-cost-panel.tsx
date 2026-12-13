@@ -6,7 +6,6 @@ import {
     Bar,
     BarChart,
     CartesianGrid,
-    Cell,
     Rectangle,
     ResponsiveContainer,
     Tooltip,
@@ -57,6 +56,10 @@ interface BarRow {
   label: string;
   unit: string;
   value: number;
+}
+
+function getBarFill(rows: BarRow[], index: number | null | undefined) {
+  return rows[index ?? 0]?.fill;
 }
 
 function number(value: string | number | null): number | null {
@@ -209,10 +212,8 @@ export function ExecutiveCostPanel({ data, currency }: { data?: DashboardMetrics
                   dataKey="value"
                   name={barRows.map((r) => r.label).join(", ")}
                   radius={[6, 6, 0, 0]}
-                  shape={(props) => <Rectangle {...props} fill={barRows[props.index ?? 0]?.fill} />}
-                >
-                  {barRows.map((row) => <Cell fill={row.fill} key={row.key} />)}
-                </Bar>
+                  shape={(props) => <Rectangle {...props} fill={getBarFill(barRows, props.index)} />}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>

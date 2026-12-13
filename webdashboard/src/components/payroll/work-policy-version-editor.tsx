@@ -116,7 +116,7 @@ export function WorkPolicyVersionEditor({
         pay_method: nextMethod,
         monthly_denominator: null,
         monthly_standard_days: null,
-        rate_component_definition_id: prev.rate_component_definition_id ?? references.salaryComponents[0]?.id ?? null,
+        rate_component_definition_id: prev.rate_component_definition_id ?? references.salaryComponents.at(0)?.id ?? null,
       };
     });
     setIsDirty(true);

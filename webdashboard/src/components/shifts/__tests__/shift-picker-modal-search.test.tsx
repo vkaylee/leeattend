@@ -28,7 +28,7 @@ vi.mock("@/hooks/use-datetime", () => ({
 // ── Helpers ──────────────────────────────────────────────────────────
 
 function makeShift(overrides: Omit<Partial<Shift>, "intervals"> & {
-  intervals?: Partial<Shift["intervals"][number]>[];
+  intervals?: Partial<NonNullable<Shift["intervals"]>[number]>[];
 } = {}): Shift {
   const id = overrides.id ?? `shift-${Math.random().toString(36).slice(2, 8)}`;
   const intervals = overrides.intervals ?? [{

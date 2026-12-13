@@ -39,6 +39,26 @@ describe("salary setup page", () => {
     expect(fetchEmployeeEmployments).not.toHaveBeenCalled();
   });
 
+  it("selects the active employment when no employment is specified", async () => {
+    currentSearch = { employee_id: "employee-1" };
+    fetchEmployee.mockResolvedValue({ id: "employee-1", employee_id_number: "EMP-001", full_name: "Employee A" });
+    fetchEmployeeEmployments.mockResolvedValue([
+      { id: "employment-1", status: "ended", start_date: "2025-01-01" },
+      { id: "employment-2", status: "active", start_date: "2026-01-01" },
+    ]);
+    renderPage();
+    expect(await screen.findByTestId("employee-salary-config")).toHaveTextContent("employment-2");
+  });
+
+  it("does not fall back when an explicitly selected employment is missing", async () => {
+    currentSearch = { employee_id: "employee-1", employment_id: "missing" };
+    fetchEmployee.mockResolvedValue({ id: "employee-1", employee_id_number: "EMP-001", full_name: "Employee A" });
+    fetchEmployeeEmployments.mockResolvedValue([{ id: "employment-1", status: "active", start_date: "2025-01-01" }]);
+    renderPage();
+    expect(await screen.findByText("Chưa có quan hệ lao động")).toBeDefined();
+    expect(screen.queryByTestId("employee-salary-config")).not.toBeInTheDocument();
+  });
+
   it("renders explicit employment context before mounting salary configuration", async () => {
     currentSearch = { employee_id: "employee-1", employment_id: "employment-2" };
     fetchEmployee.mockResolvedValue({ id: "employee-1", employee_id_number: "EMP-001", full_name: "Employee A" });

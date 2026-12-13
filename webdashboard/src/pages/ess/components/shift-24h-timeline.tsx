@@ -52,6 +52,50 @@ function formatMinsToTime(mins: number): string {
   return `${h < 10 ? `0${h}` : h}:${m < 10 ? `0${m}` : m}`;
 }
 
+function TimelineAxis() {
+  const hourTicks = [0, 4, 8, 12, 16, 20, 24];
+  return (
+    <div
+      className="relative w-full h-5 mt-2 text-[10px] font-mono text-slate-400 dark:text-slate-500 select-none"
+      data-testid="timeline-hour-axis"
+    >
+      {hourTicks.map((h) => {
+        const left = minsToPercent(h * 60);
+        return (
+          <span className="absolute -translate-x-1/2" key={h} style={{ left: `${left}%` }}>
+            {h < 10 ? `0${h}:00` : `${h}:00`}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function TimelineLegend() {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 pt-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded bg-primary-200 dark:bg-primary-900 border border-primary-400" />
+        <span>{t("ess.clock.legend_shift", "Ca quy định")}</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded bg-amber-200 dark:bg-amber-800 border border-dashed border-amber-400" />
+        <span>{t("ess.clock.legend_break", "Nghỉ giữa ca")}</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded-full bg-emerald-500" />
+        <span>{t("ess.clock.legend_punch", "Giờ làm thực tế")}</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-1 bg-rose-500 rounded-full" />
+        <span>{t("ess.clock.legend_now", "Thời điểm hiện tại")}</span>
+      </div>
+    </div>
+  );
+}
+
 export function Shift24hTimeline({
   scheduledShifts = [],
   scheduleStatus,
@@ -76,8 +120,6 @@ export function Shift24hTimeline({
       : t(`scheduleLifecycle.states.${scheduleStatus ?? "missing"}`);
 
   const nowLeft = minsToPercent(currentMinutes);
-
-  const hourTicks = [0, 4, 8, 12, 16, 20, 24];
 
   return (
     <div
@@ -213,45 +255,10 @@ export function Shift24hTimeline({
           </div>
         </div>
 
-        {/* 24h Axis Hour Ticks */}
-        <div
-          className="relative w-full h-5 mt-2 text-[10px] font-mono text-slate-400 dark:text-slate-500 select-none"
-          data-testid="timeline-hour-axis"
-        >
-          {hourTicks.map((h) => {
-            const left = minsToPercent(h * 60);
-            return (
-              <span
-                className="absolute -translate-x-1/2"
-                key={h}
-                style={{ left: `${left}%` }}
-              >
-                {h < 10 ? `0${h}:00` : `${h}:00`}
-              </span>
-            );
-          })}
-        </div>
+        <TimelineAxis />
       </div>
 
-      {/* ── Legend ───────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 pt-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-primary-200 dark:bg-primary-900 border border-primary-400" />
-          <span>{t("ess.clock.legend_shift", "Ca quy định")}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-amber-200 dark:bg-amber-800 border border-dashed border-amber-400" />
-          <span>{t("ess.clock.legend_break", "Nghỉ giữa ca")}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded-full bg-emerald-500" />
-          <span>{t("ess.clock.legend_punch", "Giờ làm thực tế")}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-1 bg-rose-500 rounded-full" />
-          <span>{t("ess.clock.legend_now", "Thời điểm hiện tại")}</span>
-        </div>
-      </div>
+      <TimelineLegend />
     </div>
   );
 }

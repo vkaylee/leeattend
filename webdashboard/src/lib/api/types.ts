@@ -12,7 +12,10 @@ export type Employment = components["schemas"]["Employment"];
 export type LeaveRequest = Omit<components["schemas"]["LeaveRequest"], "attachment_file_ids"> & {
   attachment_file_ids: string[] | null;
 };
-export type Shift = components["schemas"]["Shift"];
+// ShiftRecord omits intervals when none exist.
+export type Shift = Omit<components["schemas"]["Shift"], "intervals"> & {
+  intervals?: components["schemas"]["Shift"]["intervals"];
+};
 export type WorkerHeartbeat = components["schemas"]["WorkerHeartbeat"];
 export type WorkingPatternDetailRequest = components["schemas"]["WorkingPatternDetailRequest"];
 

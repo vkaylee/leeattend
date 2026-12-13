@@ -52,6 +52,11 @@ function getTypeBadgeClass(type: string): string {
   }
 }
 
+function getChecklistName(instance: LifecycleInstanceSummary, t: (key: string, options?: { defaultValue?: string }) => string): string {
+  if (instance.template_name) return instance.template_name;
+  return formatChecklistTypeLabel(instance.checklist_type, t);
+}
+
 function LifecycleMobileCard({
   instance,
   formatDate,
@@ -114,7 +119,7 @@ function LifecycleMobileCard({
       </div>
 
       <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/40 px-3 py-2 rounded-xl flex items-center justify-between">
-        <span className="font-bold">{instance.template_name || formatChecklistTypeLabel(instance.checklist_type, t)}</span>
+        <span className="font-bold">{getChecklistName(instance, t)}</span>
         <span className="text-[10px] text-slate-400 font-medium">
           {instance.completed_items}/{instance.total_items} {t("lifecycle.items_label", { defaultValue: "việc" })}
         </span>
@@ -158,6 +163,121 @@ function LifecycleMobileCard({
         </Link>
       </div>
     </div>
+  );
+}
+
+function LifecycleDesktopRow({ c, formatDate, t }: {
+  c: LifecycleInstanceSummary;
+  formatDate: (date: string) => string;
+  t: (key: string, options?: { defaultValue?: string }) => string;
+}) {
+  const isCompleted = c.status === "completed";
+
+  return (
+    <tr
+      className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/40 dark:hover:bg-slate-800/20 transition-colors group"
+    >
+      <td className="px-8 py-5">
+        <div className="flex flex-col">
+          <Link
+            className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wide group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors flex items-center gap-1.5"
+            params={{ employeeId: c.employee_id }}
+            search={{ tab: "lifecycle" }}
+            to="/employees/$employeeId"
+          >
+            <span>{c.employee_name}</span>
+            <ExternalLink className="opacity-0 group-hover:opacity-70 transition-opacity" size={11} />
+          </Link>
+          <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-400 font-bold">
+            {!!c.employee_code && <span>{c.employee_code}</span>}
+            {!!c.department_name && (
+              <>
+                <span>•</span>
+                <span className="font-sans normal-case text-slate-500 dark:text-slate-400 font-medium">
+                  {c.department_name}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </td>
+      <td className="px-8 py-5">
+        <div className="flex items-center gap-2.5">
+          <div
+            className={cn(
+              "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border",
+              getTypeBadgeClass(c.checklist_type)
+            )}
+          >
+            {getTypeIcon(c.checklist_type)}
+          </div>
+          <div className="flex flex-col">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide">
+              {getChecklistName(c, t)}
+            </span>
+            <span className="text-[10px] text-slate-400 font-medium">
+              {formatChecklistTypeLabel(c.checklist_type, t)}
+            </span>
+          </div>
+        </div>
+      </td>
+      <td className="px-8 py-5 min-w-[180px]">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-bold">
+            <span className="text-slate-500 dark:text-slate-400 font-mono text-[10px]">
+              {c.completed_items}/{c.total_items} {t("lifecycle.items_label", { defaultValue: "việc" })}
+            </span>
+            <span
+              className={cn(
+                "font-mono",
+                isCompleted
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-primary-600 dark:text-primary-400"
+              )}
+            >
+              {c.progress_percent}%
+            </span>
+          </div>
+          <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+            <div
+              className={cn(
+                "h-full transition-all duration-500 rounded-full",
+                isCompleted ? "bg-emerald-500" : "bg-primary-600"
+              )}
+              style={{ width: `${c.progress_percent}%` }}
+            />
+          </div>
+        </div>
+      </td>
+      <td className="px-8 py-5">
+        <span
+          className={cn(
+            "text-[9px] font-bold uppercase tracking-widest px-2.5 py-0.5 border rounded-full shadow-xs",
+            isCompleted
+              ? "bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+              : "bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+          )}
+        >
+          {isCompleted
+            ? t("lifecycle.status.completed", { defaultValue: "Đã hoàn thành" })
+            : t("lifecycle.status.in_progress", { defaultValue: "Đang tiến hành" })}
+        </span>
+      </td>
+      <td className="px-8 py-5 text-xs text-slate-600 dark:text-slate-300 font-medium">
+        {formatDate(c.started_at)}
+      </td>
+      <td className="px-8 py-5 text-right">
+        <Link
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          params={{ employeeId: c.employee_id }}
+          search={{ tab: "lifecycle" }}
+          to="/employees/$employeeId"
+        >
+          <span>{t("lifecycle.view_detail", { defaultValue: "Xem checklist" })}</span>
+          <ArrowRight size={13} />
+        </Link>
+      </td>
+    </tr>
   );
 }
 
@@ -281,117 +401,9 @@ export function LifecycleTable({
               </tr>
             </thead>
             <tbody>
-              {instances.map((c) => {
-                const isCompleted = c.status === "completed";
-
-                return (
-                  <tr
-                    className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/40 dark:hover:bg-slate-800/20 transition-colors group"
-                    key={c.id}
-                  >
-                    <td className="px-8 py-5">
-                      <div className="flex flex-col">
-                        <Link
-                          className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wide group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors flex items-center gap-1.5"
-                          params={{ employeeId: c.employee_id }}
-                          search={{ tab: "lifecycle" }}
-                          to="/employees/$employeeId"
-                        >
-                          <span>{c.employee_name}</span>
-                          <ExternalLink className="opacity-0 group-hover:opacity-70 transition-opacity" size={11} />
-                        </Link>
-                        <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-400 font-bold">
-                          {!!c.employee_code && <span>{c.employee_code}</span>}
-                          {!!c.department_name && (
-                            <>
-                              <span>•</span>
-                              <span className="font-sans normal-case text-slate-500 dark:text-slate-400 font-medium">
-                                {c.department_name}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-8 py-5">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={cn(
-                            "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border",
-                            getTypeBadgeClass(c.checklist_type)
-                          )}
-                        >
-                          {getTypeIcon(c.checklist_type)}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide">
-                            {c.template_name || formatChecklistTypeLabel(c.checklist_type, t)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-medium">
-                            {formatChecklistTypeLabel(c.checklist_type, t)}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-8 py-5 min-w-[180px]">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-bold">
-                          <span className="text-slate-500 dark:text-slate-400 font-mono text-[10px]">
-                            {c.completed_items}/{c.total_items} {t("lifecycle.items_label", { defaultValue: "việc" })}
-                          </span>
-                          <span
-                            className={cn(
-                              "font-mono",
-                              isCompleted
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-primary-600 dark:text-primary-400"
-                            )}
-                          >
-                            {c.progress_percent}%
-                          </span>
-                        </div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
-                          <div
-                            className={cn(
-                              "h-full transition-all duration-500 rounded-full",
-                              isCompleted ? "bg-emerald-500" : "bg-primary-600"
-                            )}
-                            style={{ width: `${c.progress_percent}%` }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-8 py-5">
-                      <span
-                        className={cn(
-                          "text-[9px] font-bold uppercase tracking-widest px-2.5 py-0.5 border rounded-full shadow-xs",
-                          isCompleted
-                            ? "bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                            : "bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
-                        )}
-                      >
-                        {isCompleted
-                          ? t("lifecycle.status.completed", { defaultValue: "Đã hoàn thành" })
-                          : t("lifecycle.status.in_progress", { defaultValue: "Đang tiến hành" })}
-                      </span>
-                    </td>
-                    <td className="px-8 py-5 text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      {formatDate(c.started_at)}
-                    </td>
-                    <td className="px-8 py-5 text-right">
-                      <Link
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        params={{ employeeId: c.employee_id }}
-                        search={{ tab: "lifecycle" }}
-                        to="/employees/$employeeId"
-                      >
-                        <span>{t("lifecycle.view_detail", { defaultValue: "Xem checklist" })}</span>
-                        <ArrowRight size={13} />
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
+              {instances.map((c) => (
+                <LifecycleDesktopRow c={c} formatDate={formatDate} key={c.id} t={t} />
+              ))}
             </tbody>
           </table>
         </div>

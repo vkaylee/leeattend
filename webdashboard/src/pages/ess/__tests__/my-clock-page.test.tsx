@@ -261,6 +261,20 @@ describe("MyClockPage", () => {
     await waitFor(() => { expect(mockToast.error).toHaveBeenCalledWith("Invalid time"); });
   });
 
+  it.each(["matching", "fallback"])("renders the %s employment schedule", (selection) => {
+    const today = new Date().toISOString().split("T")[0];
+    vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({ employee: createMockEmployee({ active_employment_id: "employment-123" }) }));
+    vi.mocked(essHooks.useMyClock).mockReturnValue(createMockUseMyClockReturn());
+    const schedule = (name: string) => ({ date: today, shift_id: name, shift_name: name, start_time: "08:00:00", end_time: "17:00:00", schedule_status: "work", provisional: false });
+    const rows = [{ employment_id: "other", schedules: [schedule("First shift")] }];
+    if (selection === "matching") rows.push({ employment_id: "employment-123", schedules: [schedule("Matched shift")] });
+    vi.mocked(reactQuery.useQuery).mockImplementation((opts: { queryKey?: readonly unknown[] }) =>
+      (opts.queryKey?.[0] === "schedules" ? { data: rows } : { data: { timezone: "UTC" } }) as unknown as ReturnType<typeof reactQuery.useQuery>,
+    );
+    render(<MyClockPage />);
+    expect(screen.getByTestId("scheduled-shift-box")).toHaveTextContent(selection === "matching" ? "Matched shift" : "First shift");
+  });
+
   it("renders today's official schedule on the 24h timeline instead of a hardcoded shift", () => {
     const today = new Date().toISOString().split("T")[0];
     vi.mocked(essHooks.useMyProfile).mockReturnValue(createMockUseMyProfile({
