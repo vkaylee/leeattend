@@ -412,6 +412,25 @@ function JobsPagination({ count, fetchNextPage, hasNextPage, isFetchingNextPage,
   );
 }
 
+function useJobSources(data: ReturnType<typeof useWorkerJobs>["data"]) {
+  const jobs = useMemo(() => data?.pages.flatMap((page) => page.jobs) ?? [], [data]);
+  const durableJobs = useMemo(() => {
+    const jobsById = new Map<string, MonitorInfraJobRecord>();
+    for (const page of data?.pages ?? []) {
+      if (page.durable_jobs?.status !== "available") continue;
+      for (const job of page.durable_jobs.jobs ?? []) jobsById.set(job.job_id, job);
+    }
+    return [...jobsById.values()];
+  }, [data]);
+  const firstPage = data?.pages[0];
+  return {
+    jobs,
+    durableJobs,
+    durableJobsUnavailable: firstPage?.durable_jobs?.status === "unavailable",
+    queueJobsUnavailable: firstPage?.quality?.queue?.status === "unavailable",
+  };
+}
+
 export function JobsTable({ uniqueTypes, t }: JobsTableProps) {
   const [selectedJob, setSelectedJob] = useState<RecentJob | null>(null);
   const [selectedDurableJob, setSelectedDurableJob] = useState<MonitorInfraJobRecord | null>(null);
@@ -427,18 +446,7 @@ export function JobsTable({ uniqueTypes, t }: JobsTableProps) {
     task_type: typeFilter === "all" ? undefined : typeFilter,
   }), [debouncedSearchTerm, statusFilter, typeFilter]);
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useWorkerJobs(queryParams);
-  const jobs = useMemo(() => data?.pages.flatMap((page) => page.jobs) ?? [], [data]);
-  const durableJobs = useMemo(() => {
-    const jobsById = new Map<string, MonitorInfraJobRecord>();
-    for (const page of data?.pages ?? []) {
-      if (page.durable_jobs?.status !== "available") continue;
-      for (const job of page.durable_jobs.jobs ?? []) jobsById.set(job.job_id, job);
-    }
-    return [...jobsById.values()];
-  }, [data]);
-  const firstPage = data?.pages[0];
-  const durableJobsUnavailable = firstPage?.durable_jobs?.status === "unavailable";
-  const queueJobsUnavailable = firstPage?.quality?.queue?.status === "unavailable";
+  const { jobs, durableJobs, durableJobsUnavailable, queueJobsUnavailable } = useJobSources(data);
   const mobileLoadMoreRef = useInfiniteScroll<HTMLDivElement>({ fetchNextPage: () => { void fetchNextPage(); }, hasNextPage, isFetchingNextPage });
   const { onClickCapture: handleHorizontalDragClick, setRef: setHorizontalDragScrollRef } = useHorizontalDragScroll<HTMLDivElement>();
   const closeDrawer = () => { setSelectedJob(null); setSelectedDurableJob(null); };

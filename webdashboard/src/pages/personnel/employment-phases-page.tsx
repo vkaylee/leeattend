@@ -19,14 +19,36 @@ import { PageHeader } from "@/components/ui/page-header";
 import ResponsiveTable from "@/components/ui/responsive-table";
 import StatusBadge from "@/components/ui/status-badge";
 import { Typography } from "@/components/ui/typography";
-import { fetchEmployeeContracts } from "@/lib/api/contracts";
 import { fetchEmploymentPhaseAssignments, fetchEmploymentPhases, type EmploymentPhaseAssignment } from "@/lib/api/employee-phases";
-import { fetchEmployees, fetchEmployeeEmployments } from "@/lib/api/employees";
 import { createQueryKey } from "@/lib/query-keys";
 
+import { getEmploymentPhaseSearchValues, useEmploymentPhaseEmployeeData } from "./use-employment-phase-employee-data";
 
 function displayDate(value: string) {
   return new Date(value).toLocaleDateString();
+}
+
+function getAssignmentPage(data: { data: EmploymentPhaseAssignment[]; total: number } | undefined, limit: number) {
+  return {
+    pageCount: Math.max(1, Math.ceil((data?.total ?? 0) / limit)),
+    rows: data?.data ?? [],
+  };
+}
+
+function PhaseAssignModal({ assignOpen, contracts, definitions, selected, selectedEmployeeId, selectedEmploymentId, onClose }: {
+  assignOpen: boolean;
+  contracts: React.ComponentProps<typeof AssignMilestoneModal>["contracts"];
+  definitions: React.ComponentProps<typeof AssignMilestoneModal>["definitions"];
+  onClose: () => void;
+  selected: EmploymentPhaseAssignment | null;
+  selectedEmployeeId: string;
+  selectedEmploymentId: string;
+}) {
+  return assignOpen ? <AssignMilestoneModal contracts={contracts} definitions={definitions} employeeId={selected?.employee_id ?? selectedEmployeeId} employmentId={selected?.employment_id ?? selectedEmploymentId} isOpen={assignOpen} onClose={onClose} /> : null;
+}
+
+function PhaseStatusModal({ selected, statusOpen, onClose }: { selected: EmploymentPhaseAssignment | null; statusOpen: boolean; onClose: () => void }) {
+  return statusOpen && selected ? <UpdatePhaseStatusModal employeeId={selected.employee_id} employmentId={selected.employment_id} isOpen={statusOpen} onClose={onClose} selectedPhase={selected} /> : null;
 }
 
 export default function EmploymentPhasesPage() {
@@ -40,31 +62,8 @@ export default function EmploymentPhasesPage() {
   const [queryText, setQueryText] = useState(search.q ?? "");
   const [selectedEmploymentId, setSelectedEmploymentId] = useState("");
 
-  const { data: employeesResponse } = useQuery({
-    queryKey: createQueryKey("employment-phase-employee-picker"),
-    queryFn: () => fetchEmployees(1, 300),
-  });
-  const employees = useMemo(() => employeesResponse?.data ?? [], [employeesResponse?.data]);
-  const selectedEmployeeId = search.employeeId ?? "";
-  const { data: employments = [] } = useQuery({
-    enabled: Boolean(selectedEmployeeId),
-    queryKey: createQueryKey("employment-phase-employments", selectedEmployeeId),
-    queryFn: () => fetchEmployeeEmployments(selectedEmployeeId),
-  });
-  const { data: contracts = [] } = useQuery({
-    enabled: Boolean(selectedEmployeeId),
-    queryKey: createQueryKey("employment-phase-contracts", selectedEmployeeId),
-    queryFn: () => fetchEmployeeContracts(selectedEmployeeId),
-  });
-  const preferred = employments.find((employment) => employment.status === "active") ?? employments[0];
-  const activeEmploymentId = selectedEmployeeId
-    ? (employments.some((employment) => employment.id === selectedEmploymentId) ? selectedEmploymentId : preferred.id || "")
-    : "";
-  const selectedContracts = contracts.filter((contract) => !activeEmploymentId || contract.employment_id === activeEmploymentId);
-
-  const page = search.page ?? 1;
-  const limit = search.limit ?? 50;
-  const status = search.status ?? "";
+  const { limit, page, selectedEmployeeId, status } = getEmploymentPhaseSearchValues(search);
+  const { activeEmploymentId, employees, employments, selectedContracts } = useEmploymentPhaseEmployeeData(selectedEmployeeId, selectedEmploymentId);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: createQueryKey("employment-phase-assignments", page, limit, search.q, status, selectedEmployeeId),
     queryFn: () => fetchEmploymentPhaseAssignments({ employeeId: selectedEmployeeId || undefined, limit, page, q: search.q, status }),
@@ -97,8 +96,7 @@ export default function EmploymentPhasesPage() {
     label: `${employment.status} · ${employment.start_date}`,
   })), [employments]);
 
-  const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / limit));
-  const rows = data?.data ?? [];
+  const { pageCount, rows } = getAssignmentPage(data, limit);
 
   return (
     <PageContainer>
@@ -155,8 +153,8 @@ export default function EmploymentPhasesPage() {
 
       <EmploymentPhaseManager />
 
-      {assignOpen ? <AssignMilestoneModal contracts={selectedContracts} definitions={definitions} employeeId={selected?.employee_id ?? selectedEmployeeId} employmentId={selected?.employment_id ?? selectedEmploymentId} isOpen={assignOpen} onClose={() => { setAssignOpen(false); void queryClient.invalidateQueries({ queryKey: createQueryKey("employment-phase-assignments") }); }} /> : null}
-      {statusOpen && selected ? <UpdatePhaseStatusModal employeeId={selected.employee_id} employmentId={selected.employment_id} isOpen={statusOpen} onClose={() => { setStatusOpen(false); setSelected(null); }} selectedPhase={selected} /> : null}
+      <PhaseAssignModal assignOpen={assignOpen} contracts={selectedContracts} definitions={definitions} onClose={() => { setAssignOpen(false); void queryClient.invalidateQueries({ queryKey: createQueryKey("employment-phase-assignments") }); }} selected={selected} selectedEmployeeId={selectedEmployeeId} selectedEmploymentId={selectedEmploymentId} />
+      <PhaseStatusModal onClose={() => { setStatusOpen(false); setSelected(null); }} selected={selected} statusOpen={statusOpen} />
     </PageContainer>
   );
 }
