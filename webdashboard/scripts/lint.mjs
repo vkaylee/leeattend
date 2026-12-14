@@ -39,7 +39,7 @@ const rootEnv = parseEnv(path.join(__dirname, '../../.env'));
 
 const env = { ...process.env, ...rootEnv, ...localEnv };
 
-const args = process.argv.slice(2);
+const args = ['--max-warnings=0', ...process.argv.slice(2)];
 
 // Check if ESLINT_CONCURRENCY is defined in environment.
 // Multithreaded ESLint with --fix causes worker thread deadlocks and OOM on type-aware AST passes.
