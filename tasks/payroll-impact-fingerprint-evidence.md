@@ -1,5 +1,7 @@
 # Payroll impact input fingerprint evidence
 
+> Historical evidence for the earlier work-policy implementation, not a current contract. The simulation description below predates [Work Policy v2](../docs/archive/plans/work-policy-v2-refactor.md), which describes a different execution path. Check current source and API contracts before relying on it. Resource/time-limit expansion was deferred in this record; its present status is not verified.
+
 ## Rule IDs
 
 - `API-01`: additive, explicit contract metadata.

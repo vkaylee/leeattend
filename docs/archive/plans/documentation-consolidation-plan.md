@@ -1,5 +1,7 @@
 # Documentation Consolidation
 
+> Historical plan: retained for evidence, not current instructions. For current guidance, see [AI context](../../ai-context.md) and [documentation policy](../../documentation-policy.md).
+
 Status: Completed
 
 ## Goal

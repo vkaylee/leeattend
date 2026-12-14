@@ -2,7 +2,7 @@
 
 | Property | Value |
 |---|---|
-| Status | Superseded by Work Policy v2 (`docs/plans/work-policy-v2-refactor.md`) |
+| Status | Superseded by Work Policy v2 ([historical plan](../archive/plans/work-policy-v2-refactor.md)) |
 | Date | 2026-11-16 (Superseded 2026-11-25) |
 | Owner | LeeAttend backend, payroll, attendance, and reporting domain owners |
 | Scope | Work-policy configuration activation and consumer cutover |

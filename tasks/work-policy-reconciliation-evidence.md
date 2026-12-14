@@ -1,5 +1,7 @@
 # Work-policy reconciliation evidence slice
 
+> Historical evidence for a transitional design, not a current API or schema contract. The [Work Policy v2 plan](../docs/archive/plans/work-policy-v2-refactor.md) records removal of the legacy reconciliation route. The no-inferred-backfill decision below describes the historical data constraint; verify present migration requirements before acting.
+
 ## Rule IDs
 
 - `DB-03`: preserve legacy data; no unsafe inferred mapping.

@@ -1,12 +1,12 @@
 # Documentation Inventory
 
-Generated from tracked Markdown/text/CSV files during documentation consolidation.
+Generated from tracked Markdown/text/CSV files during documentation consolidation. Counts are a historical snapshot, adjusted for five subsequent plan moves; they are not a live repository inventory.
 
 | Category | Files |
 |---|---:|
 | `api` | 2 |
 | `architecture` | 3 |
-| `archive` | 10 |
+| `archive` | 15 |
 | `audit` | 4 |
 | `business` | 4 |
 | `component-local` | 3 |
@@ -16,7 +16,7 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 | `domain` | 2 |
 | `features` | 7 |
 | `operations` | 11 |
-| `plans` | 90 |
+| `plans` | 86 |
 | `root-entrypoint` | 5 |
 | `tooling-context` | 23 |
 
@@ -38,6 +38,9 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/archive/PHASE-1-DOCUMENTATION-SUMMARY.md`
 - `docs/archive/agents_handlers_old.txt`
 - `docs/archive/plans/department-payroll-reconciliation-report.md`
+- `docs/archive/plans/documentation-consolidation-plan.md`
+- `docs/archive/plans/dsm-window-manager-plan.md`
+- `docs/archive/plans/go-domain-id-safety-plan.md`
 - `docs/archive/plans/employee-tenure-task5-worker.md`
 - `docs/archive/plans/employee-tenures.md`
 - `docs/archive/plans/flatten-frontend-settings-routes.md`
@@ -45,6 +48,8 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/archive/plans/payroll-historical-rerun.md`
 - `docs/archive/plans/redis-docs-cleanup.md`
 - `docs/archive/plans/standalone-only-conversion.md`
+- `docs/archive/plans/work-policy-configuration-plan.md`
+- `docs/archive/plans/work-policy-v2-refactor.md` — added after the original inventory snapshot
 
 ### `audit`
 
@@ -146,8 +151,6 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/configuration-storage-standardization-plan.md`
 - `docs/plans/contracts-ui-implementation-plan.md`
 - `docs/plans/dashboard-uiux-overhaul-plan.md`
-- `docs/plans/documentation-consolidation-plan.md`
-- `docs/plans/dsm-window-manager-plan.md`
 - `docs/plans/dsm7-launcher.md`
 - `docs/plans/employee-department-history-contract.md`
 - `docs/plans/employee-profile-phase-2-plan.md`
@@ -161,7 +164,6 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/feature-flag-management-ui.md`
 - `docs/plans/fix-all-tests.md`
 - `docs/plans/frontend-linter-remediation-plan.md`
-- `docs/plans/go-domain-id-safety-plan.md`
 - `docs/plans/hrm-employment-contract-normalization-plan.md`
 - `docs/plans/hrm-table-migration-plan.md`
 - `docs/plans/hrm-uiux-optimization-plan.md`
@@ -218,7 +220,6 @@ Generated from tracked Markdown/text/CSV files during documentation consolidatio
 - `docs/plans/ui-component-standardization.md`
 - `docs/plans/ui-route-audit-fix-plan.md`
 - `docs/plans/viewport-testing-plan.md`
-- `docs/plans/work-policy-configuration-plan.md`
 - `docs/plans/work-policy-configuration-step7.md`
 - `docs/plans/worker-crash-recovery.md`
 

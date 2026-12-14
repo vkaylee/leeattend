@@ -1,6 +1,6 @@
 # LeeAttend Documentation Map
 
-Read [`ai-context.md`](ai-context.md) first for compact agent context. Use [`source-of-truth.md`](source-of-truth.md) to find canonical documents. See [`documentation-inventory.md`](documentation-inventory.md) for classified tracked docs.
+Read [`ai-context.md`](ai-context.md) first for compact agent context. Use [`source-of-truth.md`](source-of-truth.md) to find canonical documents. [`documentation-inventory.md`](documentation-inventory.md) records a historical consolidation snapshot, not a complete current index.
 
 ## Technical
 
@@ -9,7 +9,7 @@ Read [`ai-context.md`](ai-context.md) first for compact agent context. Use [`sou
 - [`operations/`](operations/): deployment, backup, worker, infrastructure, and operational runbooks.
 - [`development/`](development/): coding, UI, testing, and compliance standards.
 - [`decisions/`](decisions/): accepted/proposed architecture decisions.
-- [`plans/`](plans/): active implementation plans and task specifications.
+- [`plans/`](plans/): implementation plans and task specifications. Check status and current source before use; some historical plans may remain pending review.
 - [`features/`](features/): feature contracts and implementation specifications.
 
 ## Product and assurance

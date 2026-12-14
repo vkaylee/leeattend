@@ -15,7 +15,7 @@ Use one canonical document per concern. If docs conflict with code, code and mig
 | Product/domain | [`business/`](business/) and [`domain/`](domain/) |
 | Compliance/security audit | [`audit/`](audit/) |
 | Durable architecture decisions | [`decisions/`](decisions/) |
-| Active implementation plans | [`plans/`](plans/) |
+| Implementation plans (check status and current source) | [`plans/`](plans/) and relevant `tasks/` records |
 | Completed or superseded material | [`archive/`](archive/) |
 
 Root entrypoints stay limited to `README.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `CHANGELOG.md`.

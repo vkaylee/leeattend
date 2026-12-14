@@ -55,7 +55,7 @@ Offline contract: `bash scripts/tests/test_kanban_mcp.sh`. Pin covers top-level 
 
 ## Context boundaries
 
-- `docs/archive/` is historical, not active instruction.
+- `docs/archive/` is historical, not active instruction; consult it only when historical evidence is relevant. It remains available to Git and security searches.
 - LeeDevKit is an external global tool installed at `~/.leedevkit/current/`; use global `leedevkit` CLI. Do not rely on local `.leedevkit/`.
 - `docs/dev-accounts.md` is operationally sensitive; read only for authenticated UI/API testing and never copy credentials into artifacts.
-- Do not load every plan. Choose plan by task domain and status.
+- Do not load every plan or task. Choose by domain and stated status; verify its claims and unchecked work against current code, configuration and applicable rules before relying on it. A completed or superseded plan is historical even if still outside the archive.

@@ -1,9 +1,9 @@
 # Normalize Standalone Organization Scope
 
-Status: Superseded by `docs/plans/abstract-orbiting-blossom.md` and the singleton baseline at `HEAD`.
+Status: Superseded. For the accepted single-organization decision, see [ADR 0005](../../decisions/0005-single-organization-schema-cutover.md). The previously referenced `docs/plans/abstract-orbiting-blossom.md` is no longer present.
 
 ## Goal
-This transitional plan is retained only as a superseded record. Final architecture removes selectable scope, request organization context, and workspace/tenant compatibility terminology from tracked current contracts; see `docs/plans/abstract-orbiting-blossom.md`.
+This transitional plan is retained only as a superseded record. For the accepted architecture and security boundaries, see [ADR 0005](../../decisions/0005-single-organization-schema-cutover.md); verify current implementation against source.
 
 ## Constraints and interfaces
 - Canonical public/runtime term: `organization`; one immutable organization resolved at startup/bootstrap.

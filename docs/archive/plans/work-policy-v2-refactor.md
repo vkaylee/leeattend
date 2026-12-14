@@ -1,10 +1,12 @@
 # Work Policy v2 — Pre-Go-Live HRM Standardization Refactor
 
+> Historical plan, not current instructions. Status and verification below are historical claims, not newly rerun evidence. Verify current source and [AI context](../../ai-context.md); preserve unresolved requirements in the [earlier plan](work-policy-configuration-plan.md).
+
 Status: Completed & verified (working tree ready for review/commit)
 Date: 2026-11-25
 Owner: LeeAttend HRM, Attendance & Payroll domain
 Prerequisites: Employee Tenures v2 (`87d6c4d02`, `ff7cf2419` — completed on `main`)
-Supersedes transitional pieces of: `docs/plans/work-policy-configuration-plan.md`, `docs/decisions/2026-11-16-work-policy-activation-boundary.md`
+Supersedes transitional pieces of: `docs/archive/plans/work-policy-configuration-plan.md`, `docs/decisions/2026-11-16-work-policy-activation-boundary.md`
 
 ---
 
@@ -141,7 +143,7 @@ Tách `apiserver/internal/repository/payroll.go` thành 3 lớp:
 ### Phase 5 — Full Verification & Docs Sync
 - [x] **5.1** Chạy full gates (không `--unit-only`): `leedevkit test api`, `leedevkit test web`, `leedevkit test all`; đọc per-phase logs trong `.test_logs/` và chạy `git diff --check`.
 - [x] **5.2** Playwright MCP route × role audit trên đủ 5 role (`employee`, `team_lead`, `shift_manager`, `hr_manager`, `admin`) × 4 desktop viewports (`1920×1080`, `1440×900`, `1366×768`, `1280×800`) với dữ liệu policy group thật: create draft → validate → simulate → publish → atomic transfer → verify trace, 0 console/network errors bất thường.
-- [x] **5.3** Cập nhật `docs/plans/work-policy-configuration-plan.md` và `docs/decisions/2026-11-16-work-policy-activation-boundary.md` (đánh dấu superseded bởi `work_policy_versions.status = 'published'` + `WorkPolicyResolver`).
+- [x] **5.3** Cập nhật `docs/archive/plans/work-policy-configuration-plan.md` và `docs/decisions/2026-11-16-work-policy-activation-boundary.md` (đánh dấu superseded bởi `work_policy_versions.status = 'published'` + `WorkPolicyResolver`).
 
 ---
 

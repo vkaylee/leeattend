@@ -1,5 +1,7 @@
 # 📋 DSM Multi-Window Desktop Management System - Detailed Implementation Plan
 
+> Historical plan: retained for evidence, not current instructions. Verify behavior against current code and [AI context](../../ai-context.md).
+
 - **Status:** Completed
 - **Task Slug:** `dsm-window-manager-plan`
 - **Owner:** @frontend-specialist & @backend-specialist

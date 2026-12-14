@@ -1,5 +1,7 @@
 # Go domain ID safety: compiler-guided agent changes
 
+> Historical plan: retained for evidence, not current instructions. See the [domain IDs ADR](../../decisions/2026-11-15-go-domain-ids.md) and verify current behavior against code.
+
 Status: Completed (pilot + payroll rollout)
 Scope: Work-policy and payroll internal boundaries. Do not continue by raw UUID count; adopt per concrete ambiguity risk.
 

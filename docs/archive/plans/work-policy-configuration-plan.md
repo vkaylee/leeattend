@@ -1,6 +1,8 @@
 # Cải tiến cấu hình chính sách làm việc và tính lương
 
-Status: Superseded by `docs/plans/work-policy-v2-refactor.md` (Pre-Go-Live HRM Standardization Refactor — single source of truth on `work_policy_groups`, `work_policy_versions`, `work_policy_memberships`, `overtime_policy_versions`, shared `WorkPolicyResolver`, and Pure Payroll Engine).
+> Historical plan, not current instructions. Work Policy v2 supersedes transitional pieces, not necessarily every requirement; unchecked migration, parity, cutover, and UX measurement items below are historical claims and require individual disposition against current source and evidence. Do not infer they passed. See [Work Policy v2](work-policy-v2-refactor.md) and [AI context](../../ai-context.md).
+
+Status: Superseded by `docs/archive/plans/work-policy-v2-refactor.md` (Pre-Go-Live HRM Standardization Refactor — single source of truth on `work_policy_groups`, `work_policy_versions`, `work_policy_memberships`, `overtime_policy_versions`, shared `WorkPolicyResolver`, and Pure Payroll Engine).
 
 ## Mục tiêu và phạm vi
 HR quản lý chính sách theo nhóm lao động, hỗ trợ lương tháng/giờ/ca và quy đổi công theo thời lượng cấu hình được. Tách nghĩa vụ theo lịch, công quy đổi, căn cứ trả lương và OT; không hardcode giá trị, tên nhóm hoặc tự chọn quy chế trả lương. Không tạo payroll/formula engine thứ hai. Mục tiêu đo được: HR cấu hình nhanh hơn, sai ít hơn và giải thích được kết quả mà không đọc log; không tuyên bố vượt trội thị trường khi chưa có benchmark.

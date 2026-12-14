@@ -1,6 +1,6 @@
 # Frontend: zero lint warnings
 
-Status: Approved for implementation. Commit and push require separate authorization.
+Status: Blocked (manual UI acceptance pending). Lint target and automated web checks passed; manual browser verification was blocked by HTTP 502 from `http://caddy/login`. Do not treat automated mock-backed E2E as equivalent to the planned route × role browser checks.
 
 ## Goal and baseline
 
@@ -45,6 +45,12 @@ leedevkit exec webdashboard -- bun run type-check:test
 leedevkit test web --json
 git diff --check
 ```
+
+## Recorded progress
+
+- Strict lint reached 0 errors and 0 warnings; `71e1ab26e` configures the standard lint wrapper with `--max-warnings=0`.
+- Both type checks passed. `leedevkit test web --json` passed its unit, integration and lint phases: 3,018 unit tests passed; browser integration reported 63 passed and 22 viewport-conditional skips. The browser tests are mock-backed, not live API or route × role authorization evidence.
+- Manual acceptance remains open: Playwright MCP received HTTP 502 from `http://caddy/login` on two attempts. The viewport was 1920×1080; no authenticated route × role or full viewport acceptance was completed.
 
 ## Done when
 
