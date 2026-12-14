@@ -39,7 +39,7 @@ export function useWorkPolicyQueries(selectedGroupId: string, selectedVersionId:
     queryKey: createQueryKey("work-policy-employee-relationships"),
     queryFn: async () => {
       const resp = await fetchEmployees(1, 100);
-      const items = resp?.data ?? [];
+      const items = resp.data;
       const resolved = await Promise.all(
         items.map(async (emp) => {
           try {

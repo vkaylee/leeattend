@@ -49,7 +49,7 @@ export function useWorkerJobs(params: Omit<FetchMonitorJobsParams, "cursor" | "d
     },
     getNextPageParam: (lastPage): MonitorJobsPageParam | undefined => {
       const cursor = lastPage.next_cursor ?? null;
-      const durableCursor = lastPage.durable_jobs.next_cursor_token ?? null;
+      const durableCursor = lastPage.durable_jobs?.next_cursor_token ?? null;
       const includeLegacy = cursor !== null;
       const includeDurable = durableCursor !== null;
       return includeLegacy || includeDurable

@@ -83,10 +83,13 @@ export async function patchWorkPolicyVersion(groupId: string, versionId: string,
 }
 
 export async function validateWorkPolicyVersion(groupId: string, versionId: string): Promise<WorkPolicyValidationResponse> {
-  const { data } = await fetch<WorkPolicyValidationResponse>("POST", "/api/v1/payroll/work-policy-groups/{group_id}/versions/{version_id}/validate", {
+  const { data } = await fetch<Omit<WorkPolicyValidationResponse, "blockers" | "warnings"> & {
+    blockers?: WorkPolicyValidationResponse["blockers"] | null;
+    warnings?: WorkPolicyValidationResponse["warnings"] | null;
+  }>("POST", "/api/v1/payroll/work-policy-groups/{group_id}/versions/{version_id}/validate", {
     params: { path: { group_id: groupId, version_id: versionId } },
   });
-  return data;
+  return { ...data, blockers: data.blockers ?? [], warnings: data.warnings ?? [] };
 }
 
 export async function publishWorkPolicyVersion(

@@ -108,6 +108,11 @@ describe("leaves API", () => {
     expect(result).toEqual(mock);
   });
 
+  it.each([null, undefined])("fetchLeaveRequests: normalizes %s page data", async (data) => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(okRes({ data, total: 0, page: 1, limit: 20 }));
+    await expect(fetchLeaveRequests()).resolves.toEqual({ data: [], total: 0, page: 1, limit: 20 });
+  });
+
   it("fetchLeaveRequests: normalizes legacy array response", async () => {
     const mock = [{ id: "lr-legacy" }];
     vi.mocked(apiFetch).mockResolvedValueOnce(okRes(mock));

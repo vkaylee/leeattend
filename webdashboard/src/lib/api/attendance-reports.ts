@@ -6,6 +6,7 @@ import type {
   AttendanceReportSort,
 } from "./types";
 
+import { validateDailyEmploymentIds } from "./attendance-report-validation";
 import { client } from "./client";
 import { ApiError } from "./errors";
 import { apiFetch } from "./helpers";
@@ -65,6 +66,7 @@ export async function fetchAttendanceReport(
     },
   );
 
+  if (type === "daily") validateDailyEmploymentIds(resData);
   return resData;
 }
 

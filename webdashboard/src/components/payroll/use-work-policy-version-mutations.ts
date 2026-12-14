@@ -6,6 +6,18 @@ import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
 import { patchWorkPolicyVersion, publishWorkPolicyVersion, simulateWorkPolicyVersionBatch, validateWorkPolicyVersion, type WorkPolicyBatchSimulationResponse, type WorkPolicyValidationResponse, type WorkPolicyVersion, type WorkPolicyVersionFields } from "@/lib/api/payroll";
 
+class MissingWorkPolicyVersionError extends Error {
+  constructor() {
+    super("No work policy version is selected.");
+    this.name = "MissingWorkPolicyVersionError";
+  }
+}
+
+function selectedVersion(version: WorkPolicyVersion | null | undefined): WorkPolicyVersion {
+  if (!version) throw new MissingWorkPolicyVersionError();
+  return version;
+}
+
 interface Options {
   activeGroupId: string;
   activeVersion: WorkPolicyVersion | null | undefined;
@@ -20,11 +32,13 @@ export function useWorkPolicyVersionMutations({ activeGroupId, activeVersion, in
   const { t } = useTranslation();
   const toast = useToast();
   const patchVersionMutation = useMutation({
-    mutationFn: (fields: WorkPolicyVersionFields) =>
-      patchWorkPolicyVersion(activeGroupId, activeVersion!.id, {
+    mutationFn: (fields: WorkPolicyVersionFields) => {
+      const version = selectedVersion(activeVersion);
+      return patchWorkPolicyVersion(activeGroupId, version.id, {
         ...fields,
-        expected_row_version: activeVersion!.row_version,
-      }),
+        expected_row_version: version.row_version,
+      });
+    },
     onSuccess: () => {
       setConflictMessage(null);
       setValidationResult(null);
@@ -42,18 +56,19 @@ export function useWorkPolicyVersionMutations({ activeGroupId, activeVersion, in
   });
 
   const validateMutation = useMutation({
-    mutationFn: () => validateWorkPolicyVersion(activeGroupId, activeVersion!.id),
+    mutationFn: () => validateWorkPolicyVersion(activeGroupId, selectedVersion(activeVersion).id),
     onSuccess: (res) => { setValidationResult(res); },
     onError: (err: Error) => { toast.error(err.message); },
   });
 
   const publishMutation = useMutation({
     mutationFn: (autoClosePrevious: boolean) => {
-      const idemKey = `pub-${activeVersion!.id}-v${activeVersion!.row_version}`;
+      const version = selectedVersion(activeVersion);
+      const idemKey = `pub-${version.id}-v${version.row_version}`;
       return publishWorkPolicyVersion(
         activeGroupId,
-        activeVersion!.id,
-        { expected_row_version: activeVersion!.row_version, auto_close_previous: autoClosePrevious, idempotency_key: idemKey },
+        version.id,
+        { expected_row_version: version.row_version, auto_close_previous: autoClosePrevious, idempotency_key: idemKey },
         idemKey,
       );
     },
@@ -74,7 +89,7 @@ export function useWorkPolicyVersionMutations({ activeGroupId, activeVersion, in
 
   const simulateMutation = useMutation({
     mutationFn: ({ month, relationshipIds, year }: { month: number; relationshipIds: string[]; year: number }) =>
-      simulateWorkPolicyVersionBatch(activeGroupId, activeVersion!.id, {
+      simulateWorkPolicyVersionBatch(activeGroupId, selectedVersion(activeVersion).id, {
         year,
         month,
         employment_relationship_ids: relationshipIds,

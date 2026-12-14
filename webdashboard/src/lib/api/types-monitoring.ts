@@ -240,10 +240,10 @@ export interface WorkerMonitorStats {
 }
 
 export interface MonitorJobsResponse {
-  durable_jobs: MonitorDurableJobsSection;
+  durable_jobs?: MonitorDurableJobsSection | null;
   jobs: RecentJob[];
   next_cursor?: number | null;
-  quality: MonitorQuality;
+  quality?: (Omit<MonitorQuality, "queue"> & { queue?: MonitorSourceHealth | null }) | null;
 }
 
 export interface CreateReportExportRequest {

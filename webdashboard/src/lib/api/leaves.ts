@@ -43,7 +43,7 @@ export async function fetchLeaveRequests(
   const employeeId = params?.employee_id;
   const page = params?.page;
   const limit = params?.limit;
-  const { data: resData } = await client.GET<PaginatedResponse<LeaveRequest> | LeaveRequest[]>("/api/v1/leave/requests", {
+  const { data: resData } = await client.GET<(Omit<PaginatedResponse<LeaveRequest>, "data"> & { data?: LeaveRequest[] | null }) | LeaveRequest[]>("/api/v1/leave/requests", {
     params: {
       query: {
         status: params?.status,
@@ -56,7 +56,7 @@ export async function fetchLeaveRequests(
   if (Array.isArray(resData)) {
     return { data: resData, total: resData.length, page: page ?? 1, limit: limit ?? 20 };
   }
-  return resData;
+  return { ...resData, data: resData.data ?? [] };
 }
 
 export async function fetchMyLeaveRequests(

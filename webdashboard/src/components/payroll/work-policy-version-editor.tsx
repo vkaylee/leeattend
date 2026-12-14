@@ -67,6 +67,14 @@ function versionStatusClass(status: WorkPolicyVersion["status"]) {
   return "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
 }
 
+function resetIdentityChanged(
+  previous: { version: WorkPolicyVersion; id: string; revision: number; onDirtyChange?: (dirty: boolean) => void },
+  version: WorkPolicyVersion,
+  onDirtyChange?: (dirty: boolean) => void,
+) {
+  return previous.version !== version || previous.id !== version.id || previous.revision !== version.row_version || previous.onDirtyChange !== onDirtyChange;
+}
+
 function WorkPolicyValidationResults({ validation }: { validation: WorkPolicyValidationResponse | null }) {
   const { t } = useTranslation();
   return (
@@ -78,12 +86,12 @@ function WorkPolicyValidationResults({ validation }: { validation: WorkPolicyVal
               {t("payroll.work_policies.validation_pass", "Validation passed with 0 blockers.")}
             </div>
           ) : null}
-          {(validation.blockers ?? []).map((b, idx) => (
+          {validation.blockers.map((b, idx) => (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200" key={`${b.code}-${idx}`}>
               <span className="font-mono font-bold">[{b.code}]</span> {b.message}
             </div>
           ))}
-          {(validation.warnings ?? []).map((w, idx) => (
+          {validation.warnings.map((w, idx) => (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" key={`${w.code}-${idx}`}>
               <span className="font-mono font-bold">[{w.code}]</span> {w.message}
             </div>
@@ -116,10 +124,15 @@ export function WorkPolicyVersionEditor({
   const [form, setForm] = useState<WorkPolicyVersionFields>(() => fieldsFromVersion(version));
   const [autoClosePrevious, setAutoClosePrevious] = useState(true);
   const [isDirty, setIsDirty] = useState(false);
+  const [resetIdentity, setResetIdentity] = useState(() => ({ version, id: version.id, revision: version.row_version, onDirtyChange }));
 
-  useEffect(() => {
+  if (resetIdentityChanged(resetIdentity, version, onDirtyChange)) {
+    setResetIdentity({ version, id: version.id, revision: version.row_version, onDirtyChange });
     setForm(fieldsFromVersion(version));
     setIsDirty(false);
+  }
+
+  useEffect(() => {
     onDirtyChange?.(false);
   }, [version.id, version.row_version, onDirtyChange, version]);
 

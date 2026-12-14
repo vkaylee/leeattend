@@ -78,8 +78,8 @@ describe("useLeaveRequests - Persistent Banner Dismiss", () => {
     localStorageMock.clear();
   });
 
-  it("does not crash when leave API omits data from a page", async () => {
-    vi.mocked(api.fetchLeaveRequests).mockResolvedValue({ total: 0, page: 1, limit: 20 } as unknown as api.PaginatedResponse<api.LeaveRequest>);
+  it("handles an empty normalized leave page", async () => {
+    vi.mocked(api.fetchLeaveRequests).mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
 
     const { result } = renderHook(() => useLeaveRequests(), {
       wrapper: createWrapper(),

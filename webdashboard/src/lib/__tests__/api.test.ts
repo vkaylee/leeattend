@@ -30,7 +30,7 @@ describe("api.ts comprehensive tests", () => {
 
   describe("Employee & Department API", () => {
     it("fetchEmployees uses flat route", async () => {
-      mockSuccess([]);
+      mockSuccess({ data: [], total: 0, page: 1, limit: 50 });
       await api.fetchEmployees();
       const [url] = vi.mocked(fetch).mock.calls[0];
       expect(url).toContain("/api/v1/employees");
@@ -256,7 +256,7 @@ describe("api.ts comprehensive tests", () => {
     });
 
     it("fetchShifts", async () => {
-      mockSuccess([]);
+      mockSuccess({ data: [], total: 0, page: 1, limit: 50 });
       await api.fetchShifts();
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/shifts"), expect.any(Object));
     });

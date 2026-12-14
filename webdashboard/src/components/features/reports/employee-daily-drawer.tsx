@@ -286,7 +286,7 @@ function EmployeeDailyDrawerModals({
             <ResolveUnscheduledModal
                 isOpen={!!resolveModalData}
                 isPending={resolveUnscheduledMutationPending}
-                key={resolveModalData ? `resolve-${resolveModalData.row.employment_id ?? resolveModalData.row.employee_id}-${resolveModalData.row.date}` : "resolve-empty"}
+                key={resolveModalData ? `resolve-${resolveModalData.row.employment_id}-${resolveModalData.row.date}` : "resolve-empty"}
                 onClose={() => { setResolveModalData(null); }}
                 onSubmit={handleResolveSubmit}
                 row={resolveModalData?.row ?? null}

@@ -249,6 +249,10 @@ vi.mock("@/hooks/use-worker-monitor", () => ({
     })),
 }));
 
+import type { TFunction } from "i18next";
+
+import { JobsTable } from "../monitor/jobs-table";
+import { MonitorStatCards } from "../monitor/stat-cards";
 import WorkerMonitorPage from "../worker-monitor-page";
 
 function renderPage() {
@@ -278,6 +282,14 @@ describe("WorkerMonitorPage", () => {
         expect(screen.getByText("monitor.active_workers")).toBeInTheDocument();
         expect(screen.getByText("monitor.completed_today")).toBeInTheDocument();
         expect(screen.getByText("monitor.failed_today")).toBeInTheDocument();
+    });
+
+    it.each([undefined, null])("shows unavailable thresholds for legacy %s sections", (thresholds) => {
+        const t = ((key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key) as TFunction;
+        const stats = { ...mockMonitorData, thresholds } as unknown as Parameters<typeof MonitorStatCards>[0]["stats"];
+        render(<MonitorStatCards isLoading={false} stats={stats} t={t} />);
+        expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(8);
+        expect(screen.getByText("monitor.pending_high")).toBeInTheDocument();
     });
 
     // --- Workers Table ---
@@ -358,6 +370,20 @@ describe("WorkerMonitorPage", () => {
         // There should be dashes for successful/processing jobs
         const dashes = screen.getAllByText("—");
         expect(dashes.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it.each([undefined, null])("renders jobs when legacy sections are %s", (section) => {
+        vi.mocked(useWorkerJobs).mockReturnValueOnce({
+            data: { pages: [{ jobs: mockMonitorData.recent_jobs, next_cursor: null, durable_jobs: section, quality: section }] },
+            fetchNextPage: vi.fn(),
+            hasNextPage: false,
+            isFetchingNextPage: false,
+            isLoading: false,
+        } as unknown as ReturnType<typeof useWorkerJobs>);
+        const t = ((key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key) as TFunction;
+        render(<JobsTable t={t} uniqueTypes={[]} />);
+        expect(screen.getAllByText("job-1111…").length).toBeGreaterThan(0);
+        expect(screen.getByText("No durable infrastructure jobs are available.")).toBeInTheDocument();
     });
 
     // --- Job Type Breakdown Panel ---

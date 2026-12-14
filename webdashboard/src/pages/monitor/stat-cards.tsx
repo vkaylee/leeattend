@@ -17,9 +17,13 @@ import type { MonitorMetric, WorkerMonitorStats } from "@/lib/api/types";
 import { Typography } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
 
+type StatCardStats = Omit<WorkerMonitorStats, "thresholds"> & {
+  thresholds?: WorkerMonitorStats["thresholds"] | null;
+};
+
 interface MonitorStatCardsProps {
   isLoading: boolean;
-  stats: WorkerMonitorStats | null | undefined;
+  stats: StatCardStats | null | undefined;
   t: TFunction;
 }
 
@@ -156,7 +160,7 @@ function MetricCard(options: MetricCardOptions) {
 
 interface MonitorStatSectionOptions {
   isLoading: boolean;
-  stats: WorkerMonitorStats | null | undefined;
+  stats: StatCardStats | null | undefined;
   t: TFunction;
   thresholdUnavailable: string;
 }
@@ -168,7 +172,7 @@ interface WorkerValues {
   utilization: number | null;
 }
 
-function getWorkerValues(stats: WorkerMonitorStats | null | undefined): WorkerValues {
+function getWorkerValues(stats: StatCardStats | null | undefined): WorkerValues {
   const activeWorkers = stats?.active_workers ?? null;
   const totalWorkers = stats?.total_workers ?? null;
   return {
@@ -179,7 +183,7 @@ function getWorkerValues(stats: WorkerMonitorStats | null | undefined): WorkerVa
   };
 }
 
-function getCompletedAnnouncement(stats: WorkerMonitorStats | null | undefined, t: TFunction): string {
+function getCompletedAnnouncement(stats: StatCardStats | null | undefined, t: TFunction): string {
   if (stats?.completed_today !== null && stats?.completed_today !== undefined) {
     return `${t("monitor.completed_today")}: ${stats.completed_today}`;
   }

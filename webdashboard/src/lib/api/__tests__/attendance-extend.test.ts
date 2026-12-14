@@ -336,9 +336,9 @@ describe("attendance API (extended)", () => {
     const result = await fetchMonitorJobs({ limit: 10 });
     expect(result.jobs).toEqual([]);
     expect(result.next_cursor).toBeNull();
-    expect(result.durable_jobs.status).toBe("unavailable");
-    expect(result.durable_jobs.jobs).toBeNull();
-    expect(result.quality.data_quality).toBe("unavailable");
+    expect(result.durable_jobs?.status).toBe("unavailable");
+    expect(result.durable_jobs?.jobs).toBeNull();
+    expect(result.quality?.data_quality).toBe("unavailable");
   });
 
   it("fetchMonitorJobs: GET returns jobs", async () => {

@@ -29,6 +29,7 @@ export type TerminateEmploymentResult = components["schemas"]["TerminateEmployme
 // a duplicate when both modules are barrel-re-exported together.
 
 import { client } from "./client";
+import { ApiError } from "./errors";
 
 export * from "./employee-phases";
 export * from "./employee-conditions";
@@ -38,9 +39,10 @@ export async function fetchEmployees(
   limit = 50,
   permission?: string,
 ): Promise<PaginatedResponse<Employee>> {
-  const { data } = await client.GET<PaginatedResponse<Employee>>("/api/v1/employees", {
+  const { data } = await client.GET<PaginatedResponse<Employee> | null>("/api/v1/employees", {
     params: { query: { page, limit, permission } },
   });
+  if (!data || !Array.isArray(data.data)) throw new ApiError(502, "Invalid employee page response");
   return data;
 }
 

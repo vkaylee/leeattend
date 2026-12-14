@@ -99,7 +99,7 @@ export function useEmployeeDailyDrawer(props: UseEmployeeDailyDrawerProps) {
         if (!resolveModalData) return;
         if (resolveUnscheduledInFlight.current) return; // debounce lead-edge
         resolveUnscheduledInFlight.current = true;
-        const fingerprint = `${resolveModalData.row.employment_id ?? employeeId}:${resolveModalData.row.date}:${shiftId}:${reason}`;
+        const fingerprint = `${resolveModalData.row.employment_id}:${resolveModalData.row.date}:${shiftId}:${reason}`;
         if (resolveAttemptKeyRef.current?.fingerprint !== fingerprint) {
             resolveAttemptKeyRef.current = { fingerprint, key: generateUUID() };
         }

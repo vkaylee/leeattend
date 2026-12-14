@@ -60,6 +60,23 @@ describe("WorkPolicyVersionEditor reset behavior", () => {
     expect(screen.getByRole("checkbox", { name: "Auto-close previous published version on publish" })).not.toBeChecked();
   });
 
+  it("notifies the parent after the reset form is committed", () => {
+    const observedValues: number[] = [];
+    const onDirtyChange = (dirty: boolean) => {
+      if (!dirty) {
+        const input = screen.queryByTestId<HTMLInputElement>("wp-minutes-per-credit");
+        if (input) observedValues.push(input.valueAsNumber);
+      }
+    };
+    const initial = props(onDirtyChange);
+    const view = render(<WorkPolicyVersionEditor {...initial} />);
+    fireEvent.change(screen.getByTestId("wp-minutes-per-credit"), { target: { value: "450" } });
+    view.rerender(<WorkPolicyVersionEditor {...initial} version={{ ...version, minutes_per_credit: 360 }} />);
+
+    expect(observedValues).toEqual([480, 360]);
+    expect(screen.getByTestId("wp-minutes-per-credit")).toHaveValue(360);
+  });
+
   it("resets draft values when the revision changes", () => {
     const initial = props(vi.fn());
     const view = render(<WorkPolicyVersionEditor {...initial} />);

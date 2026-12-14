@@ -15,9 +15,23 @@ interface PaginatedResponse<T> {
   total: number;
 }
 
+type ShiftIntervalWire = Omit<NonNullable<Shift["intervals"]>[number], "start_day_offset" | "end_day_offset"> & {
+  start_day_offset?: number | null;
+  end_day_offset?: number | null;
+};
+
+type ShiftWire = Omit<Shift, "intervals"> & { intervals?: ShiftIntervalWire[] };
+
 export async function fetchShifts(): Promise<Shift[]> {
-  const { data } = await client.GET<PaginatedResponse<Shift>>("/api/v1/shifts");
-  return data.data;
+  const { data } = await client.GET<PaginatedResponse<ShiftWire>>("/api/v1/shifts");
+  return data.data.map((shift) => ({
+    ...shift,
+    intervals: shift.intervals?.map((interval) => ({
+      ...interval,
+      start_day_offset: interval.start_day_offset ?? 0,
+      end_day_offset: interval.end_day_offset ?? (interval.start_time > interval.end_time ? 1 : 0),
+    })),
+  }));
 }
 
 export async function createShift(data: CreateShiftRequest): Promise<Shift> {
