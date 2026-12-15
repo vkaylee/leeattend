@@ -125,12 +125,12 @@ export async function apiFetch(
   }, timeoutMs);
   const headers = createHeaders(options.headers);
   const fetchOptions = prepareFetchOptions(options, headers);
+  fetchOptions.signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
 
   try {
     const response = await fetch(fullUrl, {
       ...fetchOptions,
       credentials: "include",
-      signal: controller.signal,
     });
     clearTimeout(timeoutId);
 

@@ -44,6 +44,7 @@ FORBIDDEN_SCHEMA = re.compile(
 
 
 ROUTE_REQUEST_SCHEMAS = {
+    ("POST", "/api/v1/shifts/preview"): "ShiftPreviewRequest",
     ("POST", "/api/v1/employees/match"): "MatchEmployeeRequest",
     ("POST", "/api/v1/employees/{employee_id}/tenures"): "CreateEmployeeTenureRequest",
     ("POST", "/api/v1/employees/{employee_id}/tenures/{tenure_id}/close"): "CloseEmployeeTenureRequest",
@@ -56,6 +57,7 @@ ROUTE_MULTIPART_REQUESTS = {
 }
 
 ROUTE_RESPONSE_SCHEMAS = {
+    ("POST", "/api/v1/shifts/preview"): ("200", "ShiftPreviewResponse"),
     ("POST", "/api/v1/employees/match"): ("200", "MatchEmployeeResponse"),
     ("GET", "/api/v1/employees/{employee_id}/tenures"): ("200", "EmployeeTenureRecord"),
     ("POST", "/api/v1/employees/{employee_id}/tenures"): ("201", "EmployeeTenureCreated"),
@@ -71,6 +73,93 @@ REQUIRED_SCHEMA_FIELDS = {
 }
 
 EXPLICIT_SCHEMAS: dict[str, list[str]] = {
+    "ShiftPreviewRequest": [
+        "    ShiftPreviewRequest:",
+        "      type: object",
+        "      required: [intervals]",
+        "      properties:",
+        "        intervals:",
+        "          type: array",
+        "          minItems: 1",
+        "          maxItems: 100",
+        "          items:",
+        "            $ref: '#/components/schemas/ShiftPreviewIntervalRequest'",
+    ],
+    "ShiftPreviewIntervalRequest": [
+        "    ShiftPreviewIntervalRequest:",
+        "      type: object",
+        "      required: [start_time, end_time]",
+        "      properties:",
+        "        start_time:",
+        "          type: string",
+        "          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'",
+        "        end_time:",
+        "          type: string",
+        "          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'",
+        "        start_day_offset:",
+        "          type: integer",
+        "          minimum: 0",
+        "          maximum: 366",
+        "          default: 0",
+        "        end_day_offset:",
+        "          type: integer",
+        "          minimum: 0",
+        "          maximum: 366",
+        "          default: 0",
+        "        break_duration_minutes:",
+        "          type: integer",
+        "          minimum: 0",
+        "          default: 0",
+        "        break_start:",
+        "          type: string",
+        "          nullable: true",
+        "        break_end:",
+        "          type: string",
+        "          nullable: true",
+        "        break_punch_mode:",
+        "          type: string",
+        "          enum: [none, required]",
+        "          default: none",
+    ],
+    "ShiftIntervalPreview": [
+        "    ShiftIntervalPreview:",
+        "      type: object",
+        "      required: [duration_minutes, break_minutes, work_minutes, expected_punches, break_label]",
+        "      properties:",
+        "        duration_minutes:",
+        "          type: integer",
+        "        break_minutes:",
+        "          type: integer",
+        "          nullable: true",
+        "        work_minutes:",
+        "          type: integer",
+        "          nullable: true",
+        "        expected_punches:",
+        "          type: integer",
+        "        break_label:",
+        "          type: string",
+        "          enum: [scheduled, actual]",
+    ],
+    "ShiftPreviewResponse": [
+        "    ShiftPreviewResponse:",
+        "      type: object",
+        "      required: [expected_punches, total_duration_minutes, total_break_minutes, total_work_minutes, intervals]",
+        "      properties:",
+        "        expected_punches:",
+        "          type: integer",
+        "        total_duration_minutes:",
+        "          type: integer",
+        "        total_break_minutes:",
+        "          type: integer",
+        "          nullable: true",
+        "        total_work_minutes:",
+        "          type: integer",
+        "          nullable: true",
+        "        intervals:",
+        "          type: array",
+        "          items:",
+        "            $ref: '#/components/schemas/ShiftIntervalPreview'",
+    ],
     "EmployeeMatchCandidate": [
         "    EmployeeMatchCandidate:",
         "      type: object",
@@ -421,6 +510,8 @@ def generate() -> str:
                     "      tags: [runtime]",
                 ]
             )
+            if (method, path) == ("POST", "/api/v1/shifts/preview"):
+                lines.append("      description: Preview draft intervals without persistence. Requires shifts:create or shifts:update. Request body is limited to 1 MiB. Day offsets must be between 0 and 366 inclusive.")
             if request_body:
                 lines.extend(request_body)
             lines.extend(
@@ -444,6 +535,8 @@ def generate() -> str:
                     "          $ref: '#/components/responses/NotFound'",
                 ]
             )
+            if (method, path) == ("POST", "/api/v1/shifts/preview"):
+                lines.extend(["        '422':", "          $ref: '#/components/responses/BadRequest'"])
             if (method, path) in ROUTE_CONFLICT_RESPONSES:
                 lines.extend(
                     [
@@ -527,7 +620,7 @@ def generate() -> str:
         ]
     )
     structs = go_struct_properties()
-    for name in sorted(set(schema_names()) | set(structs)):
+    for name in sorted(set(schema_names()) | set(structs) | set(EXPLICIT_SCHEMAS)):
 
         if name == "JsonObject":
             continue

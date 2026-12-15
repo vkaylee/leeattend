@@ -44,7 +44,6 @@ export interface ShiftIntervalMetrics {
 export interface ShiftCardMetrics {
   blockCount: number;
   crossesMidnight: boolean;
-  expectedPunches: number;
   intervals: ShiftIntervalMetrics[];
   segments: ShiftSegment[];
   spanEnd: string;
@@ -144,7 +143,6 @@ function measureInterval(interval: ShiftInterval): ShiftIntervalMetrics {
 const EMPTY_METRICS: ShiftCardMetrics = {
   blockCount: 0,
   crossesMidnight: false,
-  expectedPunches: 0,
   intervals: [],
   segments: [],
   spanEnd: "",
@@ -179,7 +177,6 @@ export function getShiftCardMetrics(shift: Shift): ShiftCardMetrics {
   return {
     blockCount: measured.length,
     crossesMidnight: measured.some((iv) => iv.crossesMidnight),
-    expectedPunches: measured.length * 2,
     intervals: measured,
     segments,
     spanEnd: last.endTime,

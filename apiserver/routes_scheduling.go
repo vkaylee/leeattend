@@ -15,6 +15,7 @@ func registerSchedulingRoutes(
 	segment *api.WorkSegmentHandler,
 ) {
 	registerRoute(router, "POST /api/v1/shifts", shift.Create)
+	registerRoute(router, "POST /api/v1/shifts/preview", shift.Preview)
 	registerRoute(router, "GET /api/v1/shifts", shift.List)
 	registerRoute(router, "PUT /api/v1/shifts/{shift_id}", shift.Update)
 	registerRoute(router, "GET /api/v1/shifts/{shift_id}/versions", shift.Versions)

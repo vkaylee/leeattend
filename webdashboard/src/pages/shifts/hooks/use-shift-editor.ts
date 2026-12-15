@@ -100,18 +100,6 @@ export function getBreakValidation(interval: IntervalDraft): { key: BreakValidat
   return { key: null, breakMinutes: breakEnd - breakStart };
 }
 
-export function getIntervalPreview(interval: IntervalDraft): { workMinutes: number; breakMinutes: number | null; breakLabel: "scheduled" | "actual" } | null {
-  const range = intervalAbsoluteMinutes(interval);
-  if (!range || range.end <= range.start) return null;
-  const validation = getBreakValidation(interval);
-  if (validation.key) return null;
-  if (interval.breakPunchMode === "required") {
-    return { workMinutes: range.end - range.start, breakMinutes: null, breakLabel: "actual" };
-  }
-  const breakMinutes = interval.isFixedBreak ? validation.breakMinutes : Math.max(0, interval.breakDuration);
-  return { workMinutes: range.end - range.start - (breakMinutes ?? 0), breakMinutes, breakLabel: "scheduled" };
-}
-
 interface ShiftFormState {
   changeReason: string;
   correctionEffectiveDate: string;

@@ -1,9 +1,9 @@
 import { Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { Shift } from "@/lib/api";
-
-import { getShiftCardMetrics, type ShiftInterval } from "@/lib/shift-card-metrics";
+import Button from "@/components/ui/button";
+import { Typography } from "@/components/ui/typography";
+import { useShiftPreview } from "@/pages/shifts/hooks/use-shift-preview";
 
 import type { ShiftTimelinePreviewProps } from "./shift-timeline-preview/types";
 
@@ -15,55 +15,37 @@ export { ShiftDetailsList } from "./shift-timeline-preview/shift-details-list";
 export { MetricsGrid } from "./shift-timeline-preview/metrics-grid";
 export type { IntervalPreviewData, ShiftTimelinePreviewProps } from "./shift-timeline-preview/types";
 
-function toMetricsInput(interval: ShiftTimelinePreviewProps["intervals"][number]): ShiftInterval {
-  return {
-    break_duration_minutes: interval.breakDuration,
-    break_end: interval.isFixedBreak ? interval.breakEnd || null : null,
-    break_punch_mode: interval.breakPunchMode ?? "none",
-    break_start: interval.isFixedBreak ? interval.breakStart || null : null,
-    end_time: interval.endTime,
-    id: interval.intervalName || "draft",
-    interval_name: interval.intervalName || null,
-    sort_order: 0,
-    start_time: interval.startTime,
-    version_id: "draft",
-  } as ShiftInterval;
-}
-
 export function ShiftTimelinePreview({ intervals }: ShiftTimelinePreviewProps) {
   const { t } = useTranslation();
-  if (!intervals.at(0)) {
-    return (
-      <div className="bg-slate-50 dark:bg-slate-800 p-8 rounded-[32px] border border-slate-100 dark:border-slate-700/80 text-center text-slate-400">
-        {t("work_segments.intervals.no_intervals", "Chưa có khoảng làm việc")}
-      </div>
-    );
-  }
-
-  const metrics = getShiftCardMetrics({
-    id: "draft",
-    intervals: intervals.map(toMetricsInput),
-    name: "draft",
-  } as unknown as Shift);
-
+  const preview = useShiftPreview(intervals);
   return (
-    <div className="bg-slate-50 dark:bg-slate-800 p-8 rounded-[32px] border border-slate-100 dark:border-slate-700/80 space-y-6">
+    <section aria-busy={preview.status === "loading"} aria-label={t("shifts.modal.preview_title")} className="bg-slate-50 dark:bg-slate-800 p-8 rounded-[32px] border border-slate-100 dark:border-slate-700/80 space-y-6">
       <div className="flex items-center gap-2">
         <Clock aria-hidden="true" className="text-primary-500" size={16} />
         <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">
           {t("shifts.modal.preview_title", "Tóm tắt ca làm việc")}
         </span>
       </div>
-
-      <MetricsGrid
-        expectedPunches={metrics.expectedPunches}
-        t={t}
-        totalBreakMinutes={metrics.totalBreakMinutes}
-        totalDurationMinutes={metrics.totalDurationMinutes}
-        totalWorkMinutes={metrics.totalWorkMinutes}
-      />
-
+      <div aria-live="polite">
+        {preview.data ? (
+          <>
+            <MetricsGrid
+              expectedPunches={preview.data.expected_punches}
+              t={t}
+              totalBreakMinutes={preview.data.total_break_minutes}
+              totalDurationMinutes={preview.data.total_duration_minutes}
+              totalWorkMinutes={preview.data.total_work_minutes}
+            />
+            {preview.data.total_work_minutes === null ? <Typography className="mt-3 text-sm text-slate-500 dark:text-slate-400" variant="p">{t("shifts.modal.preview_actual_pending")}</Typography> : null}
+          </>
+        ) : (
+          <Typography className="text-sm text-slate-500 dark:text-slate-400" role={preview.status === "error" ? "alert" : "status"} variant="p">
+            {t(`shifts.modal.preview_${preview.status}`)}
+          </Typography>
+        )}
+      </div>
+      {preview.status === "error" ? <Button onClick={preview.retry} type="button" variant="outline">{t("common.retry", "Thử lại")}</Button> : null}
       <ShiftDetailsList intervals={intervals} t={t} />
-    </div>
+    </section>
   );
 }

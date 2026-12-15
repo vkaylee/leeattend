@@ -5,9 +5,11 @@ export interface IntervalPreviewData {
   breakEnd: string;
   breakPunchMode?: "none" | "required";
   breakStart: string;
+  endDayOffset?: number;
   endTime: string;
   intervalName: string;
   isFixedBreak: boolean;
+  startDayOffset?: number;
   startTime: string;
 }
 

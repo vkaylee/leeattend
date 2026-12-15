@@ -73,7 +73,6 @@ describe("getShiftCardMetrics — single block", () => {
     expect(metrics.blockCount).toBe(0);
     expect(metrics.totalWorkMinutes).toBe(0);
     expect(metrics.totalDurationMinutes).toBe(0);
-    expect(metrics.expectedPunches).toBe(0);
     expect(metrics.segments).toEqual([]);
     expect(metrics.spanStart).toBe("");
   });
@@ -84,7 +83,6 @@ describe("getShiftCardMetrics — single block", () => {
     expect(metrics.totalWorkMinutes).toBe(540);
     expect(metrics.totalBreakMinutes).toBe(0);
     expect(metrics.totalDurationMinutes).toBe(540);
-    expect(metrics.expectedPunches).toBe(2);
     expect(metrics.spanStart).toBe("08:00:00");
     expect(metrics.spanEnd).toBe("17:00:00");
     expect(metrics.crossesMidnight).toBe(false);
@@ -183,7 +181,6 @@ describe("getShiftCardMetrics — split shift", () => {
     const metrics = getShiftCardMetrics(splitShift);
     expect(metrics.totalWorkMinutes).toBe(480);
     expect(metrics.totalDurationMinutes).toBe(480);
-    expect(metrics.expectedPunches).toBe(4);
   });
 
   it("spans from the first block start to the last block end", () => {

@@ -147,7 +147,7 @@ export async function handleUnauthorized({
       ...fetchOptions,
       headers: retryHeaders,
       credentials: "include",
-      signal: controller.signal,
+      signal: fetchOptions.signal ?? controller.signal,
     });
     clearTimeout(timeoutId);
     return retryResponse;

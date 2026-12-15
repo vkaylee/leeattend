@@ -34,6 +34,20 @@ export async function fetchShifts(): Promise<Shift[]> {
   }));
 }
 
+export type ShiftPreviewRequest = components["schemas"]["ShiftPreviewRequest"];
+export type ShiftPreviewResponse = components["schemas"]["ShiftPreviewResponse"];
+export type ShiftIntervalPreview = components["schemas"]["ShiftIntervalPreview"];
+
+export async function previewShift(data: ShiftPreviewRequest, signal?: AbortSignal): Promise<ShiftPreviewResponse> {
+  const response = await apiFetch("/api/v1/shifts/preview", {
+    method: "POST",
+    body: JSON.stringify(data),
+    signal,
+  });
+  if (!response.ok) await ApiError.rejectResponse(response);
+  return response.json() as Promise<ShiftPreviewResponse>;
+}
+
 export async function createShift(data: CreateShiftRequest): Promise<Shift> {
   const { data: result } = await client.POST<Shift>("/api/v1/shifts", {
     body: data,

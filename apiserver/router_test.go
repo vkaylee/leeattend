@@ -203,6 +203,7 @@ func TestBuildRouterPreservesPublicProtectedESSAndWebSocketScopes(t *testing.T) 
 	}{
 		{"public health", http.MethodGet, "/api/v1/health", http.StatusOK},
 		{"protected payroll", http.MethodGet, "/api/v1/payroll/payslips", http.StatusUnauthorized},
+		{"protected shift preview", http.MethodPost, "/api/v1/shifts/preview", http.StatusUnauthorized},
 		{"protected ESS", http.MethodGet, "/api/v1/ess/profile", http.StatusUnauthorized},
 	}
 	for _, test := range tests {

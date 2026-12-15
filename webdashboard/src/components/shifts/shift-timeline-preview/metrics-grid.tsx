@@ -5,13 +5,13 @@ import { memo } from "react";
 interface MetricsGridProps {
   expectedPunches: number;
   t: TFunction;
-  totalBreakMinutes: number;
+  totalBreakMinutes: number | null;
   totalDurationMinutes: number;
-  totalWorkMinutes: number;
+  totalWorkMinutes: number | null;
 }
 
-function formatHours(minutes: number, precision = 2): string {
-  return (minutes / 60).toFixed(precision);
+function formatHours(minutes: number | null, precision = 2): string {
+  return minutes === null ? "—" : (minutes / 60).toFixed(precision);
 }
 
 export const MetricsGrid = memo(function MetricsGrid({

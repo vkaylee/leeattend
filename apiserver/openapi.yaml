@@ -10341,6 +10341,38 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  "/api/v1/shifts/preview":
+    post:
+      operationId: post_api_v1_shifts_preview
+      tags: [runtime]
+      description: Preview draft intervals without persistence. Requires shifts:create or shifts:update. Request body is limited to 1 MiB. Day offsets must be between 0 and 366 inclusive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftPreviewRequest'
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftPreviewResponse'
+        '204':
+          description: Successful response without body
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
   "/api/v1/shifts/assign":
     post:
       operationId: post_api_v1_shifts_assign
@@ -10962,6 +10994,85 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    ShiftPreviewIntervalRequest:
+      type: object
+      required: [start_time, end_time]
+      properties:
+        start_time:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'
+        end_time:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'
+        start_day_offset:
+          type: integer
+          minimum: 0
+          maximum: 366
+          default: 0
+        end_day_offset:
+          type: integer
+          minimum: 0
+          maximum: 366
+          default: 0
+        break_duration_minutes:
+          type: integer
+          minimum: 0
+          default: 0
+        break_start:
+          type: string
+          nullable: true
+        break_end:
+          type: string
+          nullable: true
+        break_punch_mode:
+          type: string
+          enum: [none, required]
+          default: none
+    ShiftPreviewRequest:
+      type: object
+      required: [intervals]
+      properties:
+        intervals:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ShiftPreviewIntervalRequest'
+    ShiftIntervalPreview:
+      type: object
+      required: [duration_minutes, break_minutes, work_minutes, expected_punches, break_label]
+      properties:
+        duration_minutes:
+          type: integer
+        break_minutes:
+          type: integer
+          nullable: true
+        work_minutes:
+          type: integer
+          nullable: true
+        expected_punches:
+          type: integer
+        break_label:
+          type: string
+          enum: [scheduled, actual]
+    ShiftPreviewResponse:
+      type: object
+      required: [expected_punches, total_duration_minutes, total_break_minutes, total_work_minutes, intervals]
+      properties:
+        expected_punches:
+          type: integer
+        total_duration_minutes:
+          type: integer
+        total_break_minutes:
+          type: integer
+          nullable: true
+        total_work_minutes:
+          type: integer
+          nullable: true
+        intervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShiftIntervalPreview'
     ErrorEnvelope:
       type: object
       required: [error]

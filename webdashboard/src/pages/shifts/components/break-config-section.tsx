@@ -7,7 +7,6 @@ import { Typography } from "@/components/ui/typography";
 
 import {
   getBreakValidation,
-  getIntervalPreview,
   type IntervalDraft,
 } from "../hooks/use-shift-editor";
 
@@ -68,7 +67,6 @@ function BreakConfigSection({
   const { t } = useTranslation();
   const modeId = `break-mode-${iv.key}`;
   const validation = getBreakValidation(iv);
-  const preview = getIntervalPreview(iv);
   const hasWindow = Boolean(iv.breakStart || iv.breakEnd || iv.isFixedBreak);
   const showBreakWindow = iv.breakPunchMode === "required" ? hasWindow : iv.isFixedBreak;
 
@@ -205,8 +203,7 @@ function BreakConfigSection({
         </Typography>
       ) : null}
       <Typography className="rounded-xl border border-primary-100 bg-primary-50/60 px-3 py-2 text-sm leading-5 text-primary-800 dark:border-primary-900 dark:bg-primary-950/30 dark:text-primary-200 [&:not(:first-child)]:mt-0" data-testid={`break-preview-${iv.key}`} variant="p">
-        <span className="font-semibold">{t("shifts.modal.break_preview_label", "Preview")}: </span>
-        {formatPreview(iv, preview, t)}
+        {t("shifts.modal.preview_summary_hint")}
       </Typography>
     </fieldset>
   );
@@ -251,22 +248,6 @@ function TimeField({ id, label, value, onChange }: { id: string; label: string; 
       />
     </div>
   );
-}
-
-function formatPreview(
-  interval: IntervalDraft,
-  preview: ReturnType<typeof getIntervalPreview>,
-  t: TFunction,
-) {
-  const range = `${interval.startTime || "--:--"}–${interval.endTime || "--:--"}`;
-  if (!preview) return t("shifts.modal.break_preview_invalid", "Complete valid work and break times to see the result.");
-  if (preview.breakLabel === "actual") return `${range} · ${t("shifts.modal.break_preview_actual", "actual break time")}`;
-  const breakMinutes = preview.breakMinutes ?? 0;
-  const hours = Math.floor(preview.workMinutes / 60);
-  const minutes = preview.workMinutes % 60;
-  const duration = `${hours}h${minutes.toString().padStart(2, "0")}`;
-  const breakLabel = t("shifts.modal.break_preview_deducted", "break {{minutes}} min", { minutes: breakMinutes });
-  return `${range} · ${breakLabel} → ${duration} ${t("shifts.modal.break_preview_working", "working hours")}`;
 }
 
 export default BreakConfigSection;

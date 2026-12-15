@@ -36,6 +36,25 @@ describe("apiFetch utility", () => {
     );
   });
 
+  it.each(["caller", "timeout"])("propagates %s cancellation with both signals present", async (source) => {
+    const caller = new AbortController();
+    let requestSignal: AbortSignal | undefined;
+    vi.mocked(fetch).mockImplementation((_url, options) => {
+      requestSignal = options?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        requestSignal?.addEventListener("abort", () => { reject(new DOMException("Aborted", "AbortError")); }, { once: true });
+      });
+    });
+    const request = apiFetch("/test", { signal: caller.signal, timeout: 100 });
+    const rejection = expect(request).rejects.toMatchObject({ name: "AbortError" });
+    await Promise.resolve();
+    if (source === "caller") caller.abort();
+    else await vi.advanceTimersByTimeAsync(100);
+    await rejection;
+    expect(requestSignal?.aborted).toBe(true);
+    expect(caller.signal.aborted).toBe(source === "caller");
+  });
+
   it("should set Content-Type to application/json by default", async () => {
  
     vi.mocked(fetch).mockResolvedValue({ ok: true, json: () => Promise.resolve({}) } as unknown as Response);

@@ -8,7 +8,6 @@ import { fetchShifts } from "@/lib/api";
 
 import {
   getBreakValidation,
-  getIntervalPreview,
   useShiftEditor,
   type IntervalDraft,
 } from "../use-shift-editor";
@@ -76,11 +75,6 @@ function interval(overrides: Partial<IntervalDraft> = {}): IntervalDraft {
 }
 
 describe("break interval calculations", () => {
-  it("calculates deducted working time", () => {
-    const result = getIntervalPreview(interval());
-    expect(result).toMatchObject({ workMinutes: 480, breakMinutes: 60, breakLabel: "scheduled" });
-  });
-
   it("supports an overnight break using day offsets", () => {
     const value = interval({ startTime: "22:00", endTime: "06:00", endDayOffset: 1, breakStart: "01:00", breakEnd: "01:30" });
     expect(getBreakValidation(value)).toEqual({ key: null, breakMinutes: 30 });
